@@ -1,0 +1,18 @@
+[package]
+name = "molap"
+version = "2027.0.0"
+edition = "2024"
+description = "MOLAP data frames in Rust: a safe binding over the C library of MOLAP (molap.h)"
+license = "Apache-2.0"
+homepage = "https://www.molap.org"
+documentation = "https://www.molap.org/documentation/"
+readme = "README.md"
+keywords = ["dataframe", "molap", "sql", "csv", "parquet"]
+categories = ["data-structures", "database", "science"]
+include = ["src/**", "build.rs", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES-LIBRARIES.txt", "README.md"]
+
+[dependencies]
+molap-sys = { path = "molap-sys", version = "2027.0.0" }
+
+[workspace]
+members = [".", "molap-sys"]

@@ -1,0 +1,101 @@
+{
+ "machine": "Apple M1 Ultra, 20 cores, 128 GB, macOS 27.3",
+ "date": "2026-12-27",
+ "rows": 1000000,
+ "versions": {
+  "pandas": "pandas 3.1.2",
+  "polars": "Polars 2.2.0",
+  "duckdb": "DuckDB 2.0.1",
+  "java": "JVM 25.0.5.1",
+  "kotlin-dataframe": "Kotlin DataFrame 1.0.0"
+ },
+ "source": "molap/benchmark/memory/run.sh",
+ "tables": [
+  {
+   "library": "molap",
+   "way": "columns",
+   "mb": 19.1
+  },
+  {
+   "library": "kotlin-dataframe",
+   "way": "columns",
+   "mb": 53.4
+  },
+  {
+   "library": "molap",
+   "way": "as read",
+   "mb": 19.0
+  },
+  {
+   "library": "kotlin-dataframe",
+   "way": "as read",
+   "mb": 106.0
+  },
+  {
+   "library": "molap",
+   "way": "columns",
+   "options": "-XX:+UseCompactObjectHeaders",
+   "mb": 19.1
+  },
+  {
+   "library": "kotlin-dataframe",
+   "way": "columns",
+   "options": "-XX:+UseCompactObjectHeaders",
+   "mb": 45.8
+  },
+  {
+   "library": "molap",
+   "way": "as read",
+   "options": "-XX:+UseCompactObjectHeaders",
+   "mb": 19.0
+  },
+  {
+   "library": "kotlin-dataframe",
+   "way": "as read",
+   "options": "-XX:+UseCompactObjectHeaders",
+   "mb": 98.4
+  },
+  {
+   "library": "pandas",
+   "way": "as read",
+   "mb": 39.1,
+   "says_mb": 37.1
+  },
+  {
+   "library": "pandas",
+   "way": "same types",
+   "mb": 17.9,
+   "says_mb": 17.2
+  },
+  {
+   "library": "polars",
+   "way": "as read",
+   "mb": 39.7,
+   "says_mb": 29.5
+  },
+  {
+   "library": "polars",
+   "way": "same types",
+   "mb": 21.1,
+   "says_mb": 19.1
+  },
+  {
+   "library": "duckdb",
+   "way": "as read",
+   "mb": 35.5,
+   "says_mb": 38.3
+  },
+  {
+   "library": "duckdb",
+   "way": "same types",
+   "mb": 19.5,
+   "says_mb": 23.1
+  },
+  {
+   "library": "duckdb",
+   "way": "compressed",
+   "mb": 9.5,
+   "says_mb": 9.1
+  }
+ ]
+}

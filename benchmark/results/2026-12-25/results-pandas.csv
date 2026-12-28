@@ -1,0 +1,62 @@
+operation,pandas_ms,pandas_note
+build from columns,27.2052,
+build from objects,262.3295,
+sum of a column,0.3768,
+sum of a column (both cached),0.3750,pandas caches nothing
+"mean, min and max of a column",1.6653,
+read every cell of a column (by key),48.6135,Python loop over the NumPy array
+read every cell (row-wise df[r][c]),5867.0713,"df.at[r, c]"
+filter value > 0.5 (row predicate),1872.8176,apply(axis=1)
+filter value > 0.5 (column predicate),5.9567,
+"filter (column predicate), then copy",6.2763,
+sort by value,116.6272,
+"sort by value, then copy (toColumnStore)",117.9236,
+sort by category (strings),218.6178,
+"sort by category, value descending",169.3562,
+"group by category, sum value",16.5480,
+"group by category: sum, mean, count",22.1186,
+"group by category and qty, sum value",36.7975,
+group by again (MOLAP views cached),16.3925,pandas computes again
+distinct categories,17.0640,
+inner join on category (rows),47.1158,
+"inner join on category, then copy",48.4935,
+"inner join on category, sum a joined column",47.4673,
+"add value * qty (row lambda), sum it",2678.2643,apply(axis=1)
+"add value * qty (column expression), sum it",1.2263,
+describe,50.4649,
+value counts of category,12.4804,
+pivot counts category × qty,36.7933,
+"left join on category, sum a joined column",47.4987,
+semi join (filterJoin) on half the categories,26.1030,
+anti join (excludeJoin) on half the categories,25.6537,
+join with a condition (10000 rows × 100 ranges),11.4570,cross merge + mask
+"sort by category ascending, value descending",168.5542,
+"update where value > 0.5, sum it",1.6922,
+"convert qty to Double, sum it",0.9055,
+gather value and qty into rows,12.8111,
+median of a column,8.4171,
+standard deviation of a column,2.2529,
+group by category: median value,26.2965,
+group by category: std value,16.7920,
+group by category: first row of each,25.3068,
+group by category: row of the smallest value,16.6151,
+pivot matches category × qty,36.8805,
+"group by category: sort within, first row",169.3595,sort_values + drop_duplicates
+sum across value and qty per row (rowSum),2.7461,
+cumulative sum of value,4.2393,
+correlation of value and qty,8.2361,
+"shuffle, then copy",39.9569,
+"concat with itself, then copy",1.0850,
+parse 200000 decimals from strings,35.2013,
+"edit a cell, read filter + group + sort again",65.7292,
+"parse CSV (200000 rows, 6 MB)",14.9797,C engine
+"parse CSV (200000 rows, pyarrow engine)",4.8167,pandas only
+write CSV (200000 rows),188.4570,
+write JSON (200000 rows),97.0131,
+read Parquet (1000000 rows),14.1184,pyarrow
+write Parquet (1000000 rows),66.8740,pyarrow
+"many keys: group by user, sum value",164.4913,
+many keys: distinct users,65.8042,
+many keys: sort by user,257.0454,
+many keys: inner join on user,98.1640,
+retained heap (MB),37.0000,memory_usage(deep=True)

@@ -1,0 +1,85 @@
+section,operation,molap_legacy_ms,molap_store_ms,kotlin_dataframe_ms,pandas_ms,polars_ms,polars_1t_ms,geopandas_ms
+tabular,build from columns,96.5225,14.9512,26.5047,27.2375,11.7161,11.7246,
+tabular,build from objects,219.7504,32.3509,95.3738,262.7677,229.1812,197.7619,
+tabular,sum of a column,9.1113,0.3878,2.3444,0.3849,0.1039,0.1000,
+tabular,sum of a column (both cached),,0.0005,0.0047,0.3780,0.1037,0.1000,
+tabular,"mean, min and max of a column",,0.1986,4.8862,1.6662,0.4433,0.4366,
+tabular,read every cell of a column (by key),7.3739,4.6020,0.9434,48.6222,48.6233,48.5763,
+tabular,read every cell unboxed (MOLAP DoubleColumn),,0.9600,0.9413,,,,
+tabular,read every cell unboxed (TypedColumn.getDouble),,1.5850,0.9436,,,,
+tabular,read every cell (row-wise df[r][c]),7.3133,14.4963,14.1772,5810.7262,722.2175,704.1809,
+tabular,filter value > 0.5 (row predicate),25.7035,19.6398,39.2205,1794.4906,200.7661,182.7462,
+tabular,filter value > 0.5 (column predicate),,1.1683,37.0015,5.9296,1.2962,1.9499,
+tabular,"filter (column predicate), then copy",,1.5413,36.7374,6.2600,1.1523,1.9250,
+tabular,sort by value,77.3688,2.8484,458.9372,117.0124,12.6701,39.3727,
+tabular,"sort by value, then copy (toColumnStore)",,4.2535,459.6220,118.0506,12.4115,39.2817,
+tabular,sort by category (strings),85.8786,1.2278,367.2727,218.7820,29.0241,213.1809,
+tabular,"sort by category, value descending",169.7107,3.8012,997.4865,169.1272,37.4887,235.4683,
+tabular,"group by category, sum value",149.4019,1.2553,79.5994,16.6532,6.5557,19.1149,
+tabular,"group by category: sum, mean, count",,1.6028,75.3458,21.7807,6.7705,26.5123,
+tabular,"group by category and qty, sum value",,5.1379,1022.1675,37.0754,9.3657,45.5843,
+tabular,group by again (MOLAP views cached),0.0233,0.0001,67.9062,16.6316,6.0061,19.1058,
+tabular,distinct categories,,0.7398,36.8124,17.2451,4.4686,12.0206,
+tabular,inner join on category (rows),,1.1395,138.4132,47.2138,5.6187,20.0853,
+tabular,"inner join on category, then copy",,1.9333,136.1254,48.4062,5.7242,20.2410,
+tabular,"inner join on category, sum a joined column",,1.2871,135.5975,47.5242,5.9081,20.3322,
+tabular,"add value * qty (row lambda), sum it",,22.5694,25.5169,2606.3137,216.9708,195.5538,
+tabular,"add value * qty (column expression), sum it",,1.1033,34.0451,1.2428,1.3237,1.2673,
+tabular,describe,,7.5008,252.7332,50.4522,6.8569,20.9710,
+tabular,value counts of category,,4.0272,23.9654,12.4300,11.5588,11.5775,
+tabular,pivot counts category × qty,,2.5638,660.1772,36.6822,17.0781,109.5815,
+tabular,"left join on category, sum a joined column",,1.2786,139.7994,47.6718,6.1674,18.8238,
+tabular,semi join (filterJoin) on half the categories,,1.4197,84.5578,26.0470,3.9035,20.5034,
+tabular,anti join (excludeJoin) on half the categories,,1.3098,74.8708,25.5970,3.7365,20.4962,
+tabular,join with a condition (10000 rows × 100 ranges),,1.2406,35.7647,11.3882,1.3398,0.9245,
+tabular,"join with a condition (10000 rows × 100 ranges, lambda)",,35.4631,40.0292,,,,
+tabular,"sort by category ascending, value descending",,4.0355,997.8241,168.7969,33.3740,222.9700,
+tabular,"update where value > 0.5, sum it",,0.8059,54.3381,1.6991,1.1242,1.1329,
+tabular,"update where value > 0.5 (lambda of the row and value), sum it",,16.5333,47.2830,,,,
+tabular,"convert qty to Double, sum it",,0.5300,9.6690,0.9039,0.9712,0.9913,
+tabular,gather value and qty into rows,,2.4743,224.9330,12.8054,7.7630,8.5802,
+tabular,median of a column,,1.1386,116.5008,8.4268,0.5792,2.3997,
+tabular,standard deviation of a column,,0.2872,5.6767,2.2301,0.6667,0.6598,
+tabular,group by category: median value,,3.3573,189.1620,26.5414,5.1895,14.8060,
+tabular,group by category: std value,,3.3421,62.5001,16.9143,5.1688,16.7646,
+tabular,group by category: first row of each,,0.8612,56.3745,25.3466,5.4062,12.1176,
+tabular,group by category: row of the smallest value,,2.8255,119.3380,16.8338,5.9395,24.1645,
+tabular,pivot matches category × qty,,2.3711,628.4065,36.7056,18.0761,110.2579,
+tabular,"group by category: sort within, first row",,2.1216,314.6271,169.5517,6.1042,24.3155,
+tabular,sum across value and qty per row (rowSum),,2.1273,2991.0572,2.7650,1.8973,1.8384,
+tabular,sum across value and qty per row (rowSum in a row lambda),,28.6159,3124.2718,,,,
+tabular,cumulative sum of value,,1.9740,7.6919,4.2236,4.1748,4.1530,
+tabular,correlation of value and qty,,4.7618,70.4813,8.2499,5.3791,5.7832,
+tabular,"shuffle, then copy",,5.5963,87.8925,40.1020,6.4904,12.3474,
+tabular,"concat with itself, then copy",,1.9732,50.2098,1.0884,4.0230,6.1739,
+tabular,parse 200000 decimals from strings,,1.4245,15.4371,35.0616,3.4423,3.4470,
+tabular,"edit a cell, read filter + group + sort again",,13.6085,350.7080,66.0425,16.0899,30.9490,
+tabular,"parse CSV (200000 rows, 6 MB)",,4.2327,34.4324,15.0295,3.9475,9.3532,
+tabular,write CSV (200000 rows),,3.3593,118.0908,188.4935,3.5816,14.5403,
+tabular,write JSON (200000 rows),,13.8637,156.7091,96.3814,25.5830,25.3292,
+tabular,read Parquet (1000000 rows),,5.6557,102.6963,14.1348,10.1811,12.0708,
+tabular,write Parquet (1000000 rows),,16.7026,,66.8213,4.6494,27.8396,
+tabular,"many keys: group by user, sum value",,8.9168,2745.3285,164.3879,11.4853,66.2820,
+tabular,many keys: distinct users,,3.8119,148.8726,65.8565,23.3900,63.5712,
+tabular,many keys: sort by user,,10.0801,685.8543,256.9231,27.7746,207.2499,
+tabular,many keys: inner join on user,,5.1196,145.1074,98.5660,5.0581,25.8885,
+tabular,retained heap (MB),72.0000,19.0000,54.0000,37.0000,29.0000,29.0000,
+tabular,"parse CSV (200000 rows, pyarrow engine)",,,,4.7900,,,
+geo,read GeoJSON (50000 polygons),,397.0149,,,,,336.528
+geo,"read Shapefile (50000 polygons, LV95)",,16.5555,,,,,76.4919
+geo,"read Shapefile, convert to WGS84",,160.2952,,,,,231.2872
+geo,reproject 50000 polygons LV95 to WGS84,,14.1553,,,,,153.1322
+geo,total area,,1.0924,,,,,0.6119
+geo,centroids,,4.8446,,,,,14.2633
+geo,bounds of all geometries,,2.1125,,,,,0.6974
+geo,intersects a query rectangle (no index),,1.6693,,,,,1.0148
+geo,intersects a query rectangle (build STRtree + query),,13.2005,,,,,6.5864
+geo,"buffer 10 m, total area",,83.5212,,,,,297.6939
+geo,spatial join 200000 points within polygons,,38.6167,,,,,44.1985
+geo,nearest join 20000 points to polygons,,42.9057,,,,,109.9088
+geo,dissolve 5000 polygons by canton (union),,29.6759,,,,,112.629
+geo,overlay 5000 polygons with a grid of 400 cells (intersection),,65.5362,,,,,44.8911
+geo,clip 50000 polygons to a rectangle,,30.277,,,,,11.8162
+geo,write GeoJSON (50000 polygons),,291.6673,,,,,892.3852
+geo,read GeoParquet (50000 polygons),,16.1063,,,,,29.0488
+geo,write GeoParquet (50000 polygons),,22.438,,,,,36.6304

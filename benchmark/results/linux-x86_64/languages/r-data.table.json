@@ -1,0 +1,72 @@
+{
+  "language": "R",
+  "library": "data.table",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS, R version 4.6.2 (2026-10-29)",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "R: MOLAP vs data.table",
+  "source": "molap/benchmark/languages/r (Rscript bench.R)",
+  "notes": "MOLAP 2026.0.22 through its R package (molap/bindings/r, .Call) over the C library libmolap (Kotlin/Native, release build), timed from R with the crossing into the library; every MOLAP view (filter, sort, computed column, join) copied into columns with molap_collect inside the timing. 2 warm-up runs then 5 timed runs per operation, the median (Sys.time). Every result checked against MOLAP's (row counts, sums, the ids at both ends of the sorted rows, the sums, means and counts per category, the distinct values, the CSV written read back). Unique is the distinct categories (MOLAP: select then unique). Load average at the end of the run: 17.51 (other work on the machine slows the libraries that use many threads most). data.table 1.18.6.1 on its defaults (56 threads: fread, fwrite, forder and grouping are parallel); the computed column added by reference (:=) as data.table does, removed after each run; the join with merge(); sorts with dt[order(...)] (radix, stable, C locale).",
+  "operations": [
+    {
+      "name": "Read CSV",
+      "molap_ms": 20.896,
+      "other_ms": 54.55
+    },
+    {
+      "name": "Filter",
+      "molap_ms": 2.313,
+      "other_ms": 11.126
+    },
+    {
+      "name": "Computed column",
+      "molap_ms": 0.792,
+      "other_ms": 1.861
+    },
+    {
+      "name": "Sort by value",
+      "molap_ms": 7.832,
+      "other_ms": 38.308
+    },
+    {
+      "name": "Sort by category",
+      "molap_ms": 6.204,
+      "other_ms": 14.709
+    },
+    {
+      "name": "Group by, sum",
+      "molap_ms": 4.015,
+      "other_ms": 9.89
+    },
+    {
+      "name": "Group by, 3 aggregates",
+      "molap_ms": 4.822,
+      "other_ms": 109.988
+    },
+    {
+      "name": "Join",
+      "molap_ms": 5.131,
+      "other_ms": 118.107
+    },
+    {
+      "name": "Filter, group by",
+      "molap_ms": 7.719,
+      "other_ms": 21.075
+    },
+    {
+      "name": "Unique",
+      "molap_ms": 1.713,
+      "other_ms": 9.87
+    },
+    {
+      "name": "Value counts",
+      "molap_ms": 1.959,
+      "other_ms": 3.622
+    },
+    {
+      "name": "Write CSV",
+      "molap_ms": 26.778,
+      "other_ms": 29.67
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+^\.gitignore$
+^cran-comments\.md$
+^tools/cran\.sh$
+^libmolap$
+^molap\.Rcheck$
+^.*\.tar\.gz$
+^src/Makevars$
+^src/Makevars\.win$

@@ -1,0 +1,16 @@
+{
+  "name": "molap-benchmark-javascript",
+  "private": true,
+  "type": "module",
+  "description": "MOLAP in JavaScript against Arquero, Danfo.js and nodejs-polars: the common benchmark of benchmark/languages/README.md.",
+  "scripts": {
+    "bench": "node starts.mjs",
+    "bench-once": "node --max-old-space-size=8192 --expose-gc bench.mjs"
+  },
+  "dependencies": {
+    "arquero": "^8.0.3",
+    "danfojs-node": "^1.2.0",
+    "molap": "file:../../../api/build/dist/js/productionLibrary",
+    "nodejs-polars": "^0.26.2"
+  }
+}

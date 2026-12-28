@@ -1,0 +1,66 @@
+operation,molap_legacy_ms,molap_store_ms,kotlin_dataframe_ms
+"build from columns",97.5746,17.0082,21.3246
+"build from objects",211.9137,31.3906,110.6430
+"sum of a column",9.2707,0.2504,2.3347
+"sum of a column (both cached)",,0.0005,0.0047
+"mean, min and max of a column",,0.2124,4.8278
+"read every cell of a column (by key)",7.8167,4.8924,0.9398
+"read every cell unboxed (MOLAP DoubleColumn)",,0.9325,0.9365
+"read every cell unboxed (TypedColumn.getDouble)",,1.5726,0.9342
+"read every cell (row-wise df[r][c])",7.3431,14.4291,15.0933
+"filter value > 0.5 (row predicate)",25.3128,19.7795,40.3592
+"filter value > 0.5 (column predicate)",,1.0676,37.3033
+"filter (column predicate), then copy",,2.4145,37.7999
+"sort by value",67.8457,7.1394,473.7646
+"sort by value, then copy (toColumnStore)",,8.6005,473.9290
+"sort by category (strings)",91.6681,4.5265,372.4451
+"sort by category, value descending",157.2880,12.5062,1091.6441
+"group by category, sum value",158.5846,1.3616,74.4725
+"group by category: sum, mean, count",,1.6195,74.9836
+"group by category and qty, sum value",,6.3472,1044.1715
+"group by again (MOLAP views cached)",0.0557,0.0002,68.1634
+"distinct categories",,0.7363,35.8445
+"inner join on category (rows)",,1.1050,138.8990
+"inner join on category, then copy",,1.9093,142.4317
+"inner join on category, sum a joined column",,1.2588,140.1187
+"add value * qty (row lambda), sum it",,23.4829,24.8813
+"add value * qty (column expression), sum it",,1.0510,29.6530
+"describe",,5.9908,294.4154
+"value counts of category",,12.3256,24.2597
+"pivot counts category × qty",,12.7629,688.0497
+"left join on category, sum a joined column",,1.2477,153.2920
+"semi join (filterJoin) on half the categories",,3.8771,126.3671
+"anti join (excludeJoin) on half the categories",,1.1876,90.6130
+"join with a condition (10000 rows × 100 ranges)",,1.4309,35.1676
+"join with a condition (10000 rows × 100 ranges, lambda)",,31.3525,36.3713
+"sort by category ascending, value descending",,11.7308,1132.8454
+"update where value > 0.5, sum it",,0.8124,47.5715
+"update where value > 0.5 (lambda of the row and value), sum it",,14.9542,48.6690
+"convert qty to Double, sum it",,0.5198,11.7738
+"gather value and qty into rows",,14.8892,276.6471
+"median of a column",,1.2038,126.0473
+"standard deviation of a column",,0.2969,11.1379
+"group by category: median value",,3.3671,196.7063
+"group by category: std value",,3.6759,68.5735
+"group by category: first row of each",,2.1728,60.4395
+"group by category: row of the smallest value",,2.4026,127.6103
+"pivot matches category × qty",,7.3033,673.6246
+"group by category: sort within, first row",,5.6155,328.8513
+"sum across value and qty per row (rowSum)",,2.3238,3206.3737
+"sum across value and qty per row (rowSum in a row lambda)",,27.3197,3161.8628
+"cumulative sum of value",,1.9425,7.6075
+"correlation of value and qty",,4.7863,48.0528
+"shuffle, then copy",,5.4812,87.9071
+"concat with itself, then copy",,18.0465,83.2452
+"parse 200000 decimals from strings",,1.5863,15.7179
+"edit a cell, read filter + group + sort again",,12.9385,352.4560
+"parse CSV (200000 rows, 6 MB)",,4.2070,34.0404
+"write CSV (200000 rows)",,4.5732,108.8086
+"write JSON (200000 rows)",,13.8420,158.4450
+"read Parquet (1000000 rows)",,7.7999,109.6444
+"write Parquet (1000000 rows)",,10.3115,
+"many keys: group by user, sum value",,8.8215,2726.9310
+"many keys: distinct users",,3.9953,146.6310
+"many keys: sort by user",,26.1296,725.5376
+"many keys: inner join on user",,4.8356,141.5413
+"retained heap (MB)",72,19,54

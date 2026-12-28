@@ -1,0 +1,650 @@
+{
+  "task": "groupby",
+  "data": "G1_1e7_1e2_0_0",
+  "rows": 10000000,
+  "size": "0.5 GB",
+  "machine": "Apple M1 Ultra, 20 cores, 128 GB, macOS 27.3",
+  "date": "2026-12-24",
+  "source": "molap/benchmark/db-benchmark (run.sh)",
+  "notes": "duckdblabs/db-benchmark 8bcbaa3, its data and solution scripts run one after another on one machine, MOLAP and PostgreSQL added. Load average (1 min) before → after each solution: MOLAP 3.35→3.32; PostgreSQL 3.32→2.44; pandas 2.44→2.48; Polars 2.48→2.48; DuckDB 2.48→2.48; DataFusion 2.48→2.44; chDB (ClickHouse) 2.44→3.12; Spark 3.12→8.90; Dask 8.90→6.94; data.table 6.94→6.55; dplyr 6.55→2.37; collapse 2.37→2.34.",
+  "solutions": [
+    {
+      "id": "molap",
+      "name": "MOLAP",
+      "language": "Kotlin (JVM)",
+      "version": "2026.0.22",
+      "notes": "load average 3.35 before, 3.32 after"
+    },
+    {
+      "id": "postgres",
+      "name": "PostgreSQL",
+      "language": "SQL",
+      "version": "19.0",
+      "notes": "load average 3.32 before, 2.44 after"
+    },
+    {
+      "id": "pandas",
+      "name": "pandas",
+      "language": "Python",
+      "version": "3.1.0",
+      "notes": "load average 2.44 before, 2.48 after"
+    },
+    {
+      "id": "polars",
+      "name": "Polars",
+      "language": "Python",
+      "version": "2.1.0",
+      "notes": "load average 2.48 before, 2.48 after"
+    },
+    {
+      "id": "duckdb",
+      "name": "DuckDB",
+      "language": "Python (SQL)",
+      "version": "2.0.1",
+      "notes": "load average 2.48 before, 2.48 after"
+    },
+    {
+      "id": "datafusion",
+      "name": "DataFusion",
+      "language": "Python",
+      "version": "55.0.0",
+      "notes": "db-benchmark's DataFusion script writes only the first check value of each answer; load average 2.48 before, 2.44 after"
+    },
+    {
+      "id": "chdb",
+      "name": "chDB (ClickHouse)",
+      "language": "Python (SQL)",
+      "version": "4.4.0",
+      "notes": "its median is ClickHouse's median, an approximate quantile: the check value of q6 differs; load average 2.44 before, 3.12 after"
+    },
+    {
+      "id": "spark",
+      "name": "Spark",
+      "language": "Python (PySpark)",
+      "version": "4.2.1",
+      "notes": "db-benchmark's Spark script does not answer q6 (the median); load average 3.12 before, 8.90 after"
+    },
+    {
+      "id": "dask",
+      "name": "Dask",
+      "language": "Python",
+      "version": "2026.8.0",
+      "notes": "load average 8.90 before, 6.94 after"
+    },
+    {
+      "id": "datatable",
+      "name": "data.table",
+      "language": "R",
+      "version": "1.18.4",
+      "notes": "load average 6.94 before, 6.55 after"
+    },
+    {
+      "id": "dplyr",
+      "name": "dplyr",
+      "language": "R",
+      "version": "1.2.1",
+      "notes": "load average 6.55 before, 2.37 after"
+    },
+    {
+      "id": "collapse",
+      "name": "collapse",
+      "language": "R",
+      "version": "2.1.7",
+      "notes": "load average 2.37 before, 2.34 after"
+    }
+  ],
+  "questions": [
+    {
+      "name": "sum v1 by id1",
+      "level": "basic",
+      "out_rows": 100,
+      "times": {
+        "molap": [
+          0.035,
+          0.007
+        ],
+        "postgres": [
+          0.217,
+          0.216
+        ],
+        "pandas": [
+          0.086,
+          0.077
+        ],
+        "polars": [
+          0.018,
+          0.014
+        ],
+        "duckdb": [
+          0.009,
+          0.004
+        ],
+        "datafusion": [
+          0.069,
+          0.008
+        ],
+        "chdb": [
+          0.021,
+          0.011
+        ],
+        "spark": [
+          1.299,
+          0.928
+        ],
+        "dask": [
+          0.058,
+          0.057
+        ],
+        "datatable": [
+          0.045,
+          0.033
+        ],
+        "dplyr": [
+          0.09,
+          0.076
+        ],
+        "collapse": [
+          0.018,
+          0.017
+        ]
+      }
+    },
+    {
+      "name": "sum v1 by id1:id2",
+      "level": "basic",
+      "out_rows": 10000,
+      "times": {
+        "molap": [
+          0.016,
+          0.027
+        ],
+        "postgres": [
+          0.265,
+          0.266
+        ],
+        "pandas": [
+          0.201,
+          0.183
+        ],
+        "polars": [
+          0.025,
+          0.026
+        ],
+        "duckdb": [
+          0.012,
+          0.01
+        ],
+        "datafusion": [
+          0.021,
+          0.019
+        ],
+        "chdb": [
+          0.044,
+          0.042
+        ],
+        "spark": [
+          2.139,
+          1.791
+        ],
+        "dask": [
+          0.075,
+          0.075
+        ],
+        "datatable": [
+          0.08,
+          0.079
+        ],
+        "dplyr": [
+          0.196,
+          0.174
+        ],
+        "collapse": [
+          0.019,
+          0.018
+        ]
+      }
+    },
+    {
+      "name": "sum v1 mean v3 by id3",
+      "level": "basic",
+      "out_rows": 100000,
+      "times": {
+        "molap": [
+          0.028,
+          0.012
+        ],
+        "postgres": [
+          0.717,
+          0.713
+        ],
+        "pandas": [
+          0.196,
+          0.176
+        ],
+        "polars": [
+          0.135,
+          0.054
+        ],
+        "duckdb": [
+          0.05,
+          0.041
+        ],
+        "datafusion": [
+          0.044,
+          0.04
+        ],
+        "chdb": [
+          0.075,
+          0.062
+        ],
+        "spark": [
+          2.23,
+          1.857
+        ],
+        "dask": [
+          0.283,
+          0.288
+        ],
+        "datatable": [
+          0.075,
+          0.068
+        ],
+        "dplyr": [
+          0.98,
+          0.88
+        ],
+        "collapse": [
+          0.046,
+          0.043
+        ]
+      }
+    },
+    {
+      "name": "mean v1:v3 by id4",
+      "level": "basic",
+      "out_rows": 100,
+      "times": {
+        "molap": [
+          0.026,
+          0.005
+        ],
+        "postgres": [
+          0.226,
+          0.226
+        ],
+        "pandas": [
+          0.102,
+          0.097
+        ],
+        "polars": [
+          0.017,
+          0.017
+        ],
+        "duckdb": [
+          0.009,
+          0.007
+        ],
+        "datafusion": [
+          0.01,
+          0.007
+        ],
+        "chdb": [
+          0.023,
+          0.021
+        ],
+        "spark": [
+          1.022,
+          0.897
+        ],
+        "dask": [
+          0.057,
+          0.056
+        ],
+        "datatable": [
+          0.081,
+          0.06
+        ],
+        "dplyr": [
+          0.298,
+          0.252
+        ],
+        "collapse": [
+          0.03,
+          0.028
+        ]
+      }
+    },
+    {
+      "name": "sum v1:v3 by id6",
+      "level": "basic",
+      "out_rows": 100000,
+      "times": {
+        "molap": [
+          0.02,
+          0.013
+        ],
+        "postgres": [
+          0.482,
+          0.484
+        ],
+        "pandas": [
+          0.155,
+          0.151
+        ],
+        "polars": [
+          0.044,
+          0.047
+        ],
+        "duckdb": [
+          0.039,
+          0.037
+        ],
+        "datafusion": [
+          0.025,
+          0.027
+        ],
+        "chdb": [
+          0.047,
+          0.063
+        ],
+        "spark": [
+          2.12,
+          2.357
+        ],
+        "dask": [
+          0.087,
+          0.084
+        ],
+        "datatable": [
+          0.07,
+          0.083
+        ],
+        "dplyr": [
+          0.905,
+          0.899
+        ],
+        "collapse": [
+          0.066,
+          0.066
+        ]
+      }
+    },
+    {
+      "name": "median v3 sd v3 by id4 id5",
+      "level": "advanced",
+      "out_rows": 10000,
+      "times": {
+        "molap": [
+          0.074,
+          0.02
+        ],
+        "postgres": [
+          3.551,
+          3.986
+        ],
+        "pandas": [
+          0.286,
+          0.27
+        ],
+        "polars": [
+          0.094,
+          0.078
+        ],
+        "duckdb": [
+          0.042,
+          0.04
+        ],
+        "datafusion": [
+          0.035,
+          0.031
+        ],
+        "chdb": [
+          0.075,
+          0.056
+        ],
+        "dask": [
+          1.106,
+          1.031
+        ],
+        "datatable": [
+          0.303,
+          0.307
+        ],
+        "dplyr": [
+          0.548,
+          0.519
+        ],
+        "collapse": [
+          0.201,
+          0.199
+        ]
+      },
+      "errors": {
+        "spark": "not run"
+      },
+      "chk_mismatch": [
+        "chdb"
+      ]
+    },
+    {
+      "name": "max v1 - min v2 by id3",
+      "level": "advanced",
+      "out_rows": 100000,
+      "times": {
+        "molap": [
+          0.038,
+          0.011
+        ],
+        "postgres": [
+          0.503,
+          0.508
+        ],
+        "pandas": [
+          0.157,
+          0.154
+        ],
+        "polars": [
+          0.057,
+          0.052
+        ],
+        "duckdb": [
+          0.037,
+          0.037
+        ],
+        "datafusion": [
+          0.04,
+          0.038
+        ],
+        "chdb": [
+          0.093,
+          0.061
+        ],
+        "spark": [
+          2.099,
+          1.88
+        ],
+        "dask": [
+          0.289,
+          0.276
+        ],
+        "datatable": [
+          0.255,
+          0.254
+        ],
+        "dplyr": [
+          0.483,
+          0.512
+        ],
+        "collapse": [
+          0.042,
+          0.042
+        ]
+      }
+    },
+    {
+      "name": "largest two v3 by id6",
+      "level": "advanced",
+      "out_rows": 200000,
+      "times": {
+        "molap": [
+          0.052,
+          0.023
+        ],
+        "postgres": [
+          3.068,
+          3.088
+        ],
+        "pandas": [
+          1.541,
+          1.515
+        ],
+        "polars": [
+          0.205,
+          0.199
+        ],
+        "duckdb": [
+          0.043,
+          0.048
+        ],
+        "datafusion": [
+          0.139,
+          0.128
+        ],
+        "chdb": [
+          0.047,
+          0.072
+        ],
+        "spark": [
+          3.387,
+          2.119
+        ],
+        "dask": [
+          11.28,
+          11.338
+        ],
+        "datatable": [
+          0.264,
+          0.237
+        ],
+        "dplyr": [
+          1.071,
+          1.044
+        ],
+        "collapse": [
+          0.174,
+          0.174
+        ]
+      }
+    },
+    {
+      "name": "regression v1 v2 by id2 id4",
+      "level": "advanced",
+      "out_rows": 10000,
+      "times": {
+        "molap": [
+          0.025,
+          0.011
+        ],
+        "postgres": [
+          0.316,
+          0.31
+        ],
+        "pandas": [
+          1.263,
+          1.211
+        ],
+        "polars": [
+          0.032,
+          0.027
+        ],
+        "duckdb": [
+          0.014,
+          0.014
+        ],
+        "datafusion": [
+          0.029,
+          0.022
+        ],
+        "chdb": [
+          0.05,
+          0.05
+        ],
+        "spark": [
+          1.861,
+          1.877
+        ],
+        "dask": [
+          0.748,
+          0.729
+        ],
+        "datatable": [
+          0.391,
+          0.384
+        ],
+        "dplyr": [
+          0.384,
+          0.38
+        ],
+        "collapse": [
+          0.331,
+          0.325
+        ]
+      }
+    },
+    {
+      "name": "sum v3 count by id1:id6",
+      "level": "advanced",
+      "out_rows": 10000000,
+      "times": {
+        "molap": [
+          0.055,
+          0.018
+        ],
+        "postgres": [
+          8.597,
+          6.761
+        ],
+        "pandas": [
+          1.39,
+          1.351
+        ],
+        "polars": [
+          0.12,
+          0.117
+        ],
+        "duckdb": [
+          0.097,
+          0.096
+        ],
+        "datafusion": [
+          0.149,
+          0.145
+        ],
+        "chdb": [
+          0.339,
+          0.296
+        ],
+        "spark": [
+          3.536,
+          2.971
+        ],
+        "dask": [
+          1.871,
+          1.82
+        ],
+        "datatable": [
+          0.8,
+          0.715
+        ],
+        "dplyr": [
+          59.223,
+          58.737
+        ],
+        "collapse": [
+          0.339,
+          0.329
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,211 @@
+[[part-getting-started]]
+= Getting started
+
+[[installation]]
+== Installation
+
+MOLAP is on Maven Central, under the group *`org.molap`*: there is no repository to add. The current version is
+*{molap-version}*, a pre-release of 2027.1.0. It needs Java 17 or later on the JVM. It is open source, under the Apache
+License 2.0; its source code is at https://github.com/macrofocus/molap[github.com/macrofocus/molap].
+
+[[installation-dependency]]
+=== The dependency
+
+[.tabs]
+====
+.Kotlin
+--
+In a Kotlin Multiplatform project, add MOLAP to `commonMain`; Gradle picks the variant of each target (JVM, JS,
+Wasm). In a Kotlin/JVM project, add it to `dependencies` the same way.
+
+[source,kotlin,subs="attributes+"]
+.build.gradle.kts
+----
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("org.molap:molap:{molap-version}")
+            implementation("org.molap:molap-csv:{molap-version}")      // CSV reader
+        }
+    }
+}
+----
+--
+
+.Java
+--
+On the JVM, depend on the `-jvm` artifacts with Maven, or on the plain names with Gradle (it resolves the JVM
+variant).
+
+[source,xml,subs="attributes+"]
+.pom.xml
+----
+<dependencies>
+  <dependency>
+    <groupId>org.molap</groupId>
+    <artifactId>molap-jvm</artifactId>
+    <version>{molap-version}</version>
+  </dependency>
+  <dependency>
+    <groupId>org.molap</groupId>
+    <artifactId>molap-csv-jvm</artifactId>
+    <version>{molap-version}</version>
+  </dependency>
+</dependencies>
+----
+
+[source,kotlin,subs="attributes+"]
+.build.gradle.kts
+----
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("org.molap:molap:{molap-version}")
+    implementation("org.molap:molap-csv:{molap-version}")
+}
+----
+--
+
+.Scala
+--
+Scala runs MOLAP on the JVM through the Java artifacts (sbt: `"org.molap" % "molap-jvm" % "{molap-version}"`). The Scala examples and the benchmark are in <<scala>>.
+--
+
+.JavaScript
+--
+The npm package `+@macrofocus/molap+`, compiled from the same Kotlin, with TypeScript declarations (`+npm install @macrofocus/molap+`): see
+<<javascript>> and <<typescript>>.
+--
+
+.Python and the others
+--
+A Python binding over MOLAP's C library, built from the repository and not yet on PyPI: see <<python>>. R, C&#35;,
+Dart, Elixir, Rust and Swift have bindings over the same library, each in its chapter of <<part-languages>>.
+--
+====
+
+[[installation-first-frame]]
+=== A first frame
+
+`readCsv` infers the type of each column and holds the values in a column store: numbers unboxed, strings in
+dictionaries.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-csv,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ReadingWriting.java[tag=from-csv,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/CreatingFrames.scala[tag=from-csv,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/creating-frames.test.mjs[tag=from-csv,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/creating-frames.test.ts[tag=from-csv,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/creating_frames.py[tag=from-csv,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/creating_frames.R[tag=from-csv,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=from-csv,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=from-csv,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=from-csv,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=from-csv,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=from-csv,indent=0]
+----
+====
+
+<<concepts>> explains frames, keys and live views; the chapters after it cover each family of operations with
+examples you can copy.
+
+[[modules]]
+== The modules
+
+The core, `molap`, has the frames, the operations, the expression language, the OLAP cube, crossfilter, JSON,
+Parquet and the spatial operations. The readers and writers of other formats, and the database connectors, are
+separate modules so that you only ship what you use.
+
+[cols="2,4,2",options="header"]
+|===
+| Artifact | What it adds | Targets
+
+| `molap` | Frames, column store, operations, expressions, cube, crossfilter, JSON, Parquet and GeoParquet, spatial | JVM, JS, Wasm, native
+| `molap-csv` | CSV and delimited text, read and write | JVM, JS, Wasm, native
+| `molap-excel` | xls, xlsx, ods read; xlsx write (JVM) | JVM, Wasm
+| `molap-geojson` | GeoJSON read and write | JVM, JS, Wasm, iOS
+| `molap-graphfiles` | Networks read and written: GraphML, GEXF, Pajek, GML | JVM, JS, Wasm, native
+| `molap-shapefile` | Shapefile read (with the coordinate system of its `.prj`) | JVM, JS, Wasm, iOS
+| `molap-raster` | Rasters: GeoTIFF, Zarr and (JVM) NetCDF read, map algebra, zonal statistics, resampling | JVM, JS, Wasm, iOS
+| `molap-arrow` | Arrow IPC streams and files | JVM
+| `molap-jdbc` | Frames over JDBC queries, SSH tunnels, keychain secrets | JVM
+| `molap-jdbc-postgresql`, `-mysql`, `-sqlserver`, `-oracle`, `-db2`, `-sqlite`, `-duckdb`, `-clickhouse`, `-snowflake`, `-bigquery`, `-databricks`, `-redshift`, `-trino`, `-hive`, `-embedded`, `-ssh`, `-others` | The driver and dialect of each database | JVM
+| `molap-postgresql` | Writing frames to PostgreSQL | JVM
+| `molap-ksp` | The KSP processor of <<typed-schemas>> | JVM (at build time)
+| `molap-jupyter` | The integration with <<notebooks>> | JVM
+|===
+
+_Native_ is iOS (`iosArm64`, `iosSimulatorArm64`), macOS (`macosArm64`), Linux (`linuxX64`, `linuxArm64`) and Windows
+(`mingwX64`).
+
+Some modules need more than the dependency above:
+
+* `molap-raster` reads NetCDF on the JVM with Unidata's NetCDF-Java, which is not on Maven Central: add
+  `+maven("https://artifacts.unidata.ucar.edu/repository/unidata-all/")+` to the repositories of the build.
+* `molap-jdbc-mysql` depends on the driver of MariaDB and `molap-postgresql` on `postgis-jdbc`, both under the LGPL 2.1 or later.
+  MOLAP itself, and every other module's own code, is under the Apache License 2.0.

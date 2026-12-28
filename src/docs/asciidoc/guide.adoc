@@ -1,0 +1,4763 @@
+[[concepts]]
+== Concepts
+
+
+A MOLAP data frame is a table of values addressed by _a row key and a column key_. Most operations do not copy
+the table: they return _views_, which read from the frames they were made of and follow them when they change.
+Where the data is held, a _column store_ keeps each column in a typed array.
+
+[[concepts-the-examples-of-this-guide]]
+=== The examples of this guide
+
+Every example on this site is a test that is compiled and run: the Kotlin ones live in `+examples/kotlin+` and
+the Java ones in `+examples/java+`, in MOLAP's repository. Most of them work on a small table of sales, `+sales.csv+`:
+
+.sales.csv
+[source,csv]
+----
+include::{samplesdir}/molap/examples/kotlin/src/test/resources/sales.csv[,indent=0]
+----
+
+The guide reads it as shown in <<creating-frames,Creating frames>>, into a frame called `+sales+`.
+
+[[concepts-frames-rows-and-columns]]
+=== Frames, rows and columns
+
+`+DataFrame<Row, Column, Value>+` is the type of every frame. Its rows and its columns are keyed by values of any
+type: the rows of a CSV file by their number, the columns by their name, the rows of a list of objects by the
+objects themselves. A frame knows the class of each column.
+
+[source,kotlin]
+----
+include::{kotlin}/Concepts.kt[tag=keys,indent=0]
+----
+
+Keys stay with their rows: a filter keeps the keys of the rows it keeps (see
+<<selecting-filtering-row-keys-are-kept,Selecting and filtering>>), so a row can be found again in any view
+made of its frame.
+
+[[concepts-typed-column-keys]]
+=== Typed column keys
+
+In Kotlin, a column can also be named by a typed key. Reads through it are typed, and checked against the class of
+the column when the frame is read.
+
+[source,kotlin]
+----
+include::{kotlin}/Concepts.kt[tag=typed-keys,indent=0]
+----
+
+<<typed-schemas,Typed schemas>> generate such keys for every column of an interface.
+
+[[concepts-views-and-live-updates]]
+=== Views and live updates
+
+`+filter+`, `+select+`, `+sortBy+`, `+groupBy+`, joins, pivots, computed columns and most other operations return views.
+A view holds no copy of its rows: it holds what it needs to read them from its source (the addresses of the rows a
+filter keeps, the order of a sort, the groups of a group-by) and computes that again when its source changes.
+Listeners are told of every change, so a chart or a table bound to a view can redraw itself.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Concepts.kt[tag=live-views,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/LiveViews.java[tag=live-view,indent=0]
+----
+====
+
+[TIP]
+====
+Views are what make MOLAP suited to interactive applications: an edit in a table, a new row streamed from a
+database, or a filter set in a chart flows through every view built on it, without rebuilding them.
+When a chain of views is read many times without changing, copy it with `+toColumnStore()+`
+(see <<performance,Performance tips>>).
+====
+
+[[concepts-the-column-store]]
+=== The column store
+
+`+ColumnStoreDataFrame+` holds each column in an array of its type: an `+IntColumn+` in an `+IntArray+`, a
+`+DoubleColumn+` in a `+DoubleArray+`, strings in a `+DictionaryColumn+` that keeps each distinct string once and a
+code per row. Nulls are kept in a bit mask. `+readCsv+`, `+readJson+`, `+readParquet+` and the builders all make column
+stores; `+MutableColumnStoreDataFrame+` is one whose cells can be set.
+
+[source,kotlin]
+----
+include::{kotlin}/Concepts.kt[tag=column-store,indent=0]
+----
+
+The operations read the columns of a column store, and of the views made of one, as whole arrays: sorting,
+grouping, joining and filtering on a column do not box a value per cell. This is where MOLAP's speed comes from
+(see the link:/benchmarks/[Benchmarks]).
+
+[[concepts-other-kinds-of-frames]]
+=== Other kinds of frames
+
+Besides the column store, MOLAP has frames over a `+List+` or a `+Map+` of objects (`+toDataFrame+`), frames that read a
+database table through JDBC, a Parquet file column by column as it is used, or a GeoJSON file, and frames for
+appending rows (`+AppendableDataFrame+`). They all share the same operations.
+
+[[creating-frames]]
+== Creating frames
+
+
+[[creating-frames-from-values]]
+=== From values
+
+`+dataFrameOf+` takes the names of the columns, then the values row after row. Each column gets the class of its
+values (`+Double+` where integers and decimals mix).
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-values,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/CreatingFrames.java[tag=from-values,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/CreatingFrames.scala[tag=from-values,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/creating_frames.py[tag=from-values,indent=0]
+----
+====
+
+[[creating-frames-from-columns]]
+=== From columns
+
+`+columnStoreOf+` takes a column per name, built by `+dataColumnOf+`, `+intColumnOf+`, `+doubleColumnOf+`… Each column
+is held in an array of its type.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-columns,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/CreatingFrames.java[tag=from-columns,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/CreatingFrames.scala[tag=from-columns,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/creating-frames.test.mjs[tag=from-columns,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/creating-frames.test.ts[tag=from-columns,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/creating_frames.py[tag=from-columns,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/creating_frames.R[tag=from-columns,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=from-columns,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=from-columns,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=from-columns,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=from-columns,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=from-columns,indent=0]
+----
+====
+
+[[creating-frames-row-by-row]]
+=== Row by row
+
+`+ColumnStoreBuilder+` declares the columns and their classes, then takes the rows one by one. A `+null+` is a missing
+value.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=builder,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/CreatingFrames.java[tag=builder,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/CreatingFrames.scala[tag=builder,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/creating_frames.py[tag=builder,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/creating_frames.R[tag=builder,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=builder,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=builder,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=builder,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=builder,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=builder,indent=0]
+----
+====
+
+[[creating-frames-from-objects]]
+=== From objects
+
+`+toDataFrame+` makes a frame of a list (or a map) of objects, each column a function of them. The frame is a view
+of the list: its row keys are the objects. `+toColumnStore()+` copies any frame into a column store keyed by number.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-objects,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/creating-frames.test.mjs[tag=from-objects,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/creating-frames.test.ts[tag=from-objects,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=from-objects,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=from-objects,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=from-objects,indent=0]
+----
+====
+
+[[creating-frames-from-a-file]]
+=== From a file
+
+The readers make column stores: numbers held unboxed, strings in dictionaries, the class of each column inferred
+from its values. <<reading-writing,Reading and writing>> has the other formats.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-csv,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ReadingWriting.java[tag=from-csv,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/CreatingFrames.scala[tag=from-csv,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/creating-frames.test.mjs[tag=from-csv,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/creating-frames.test.ts[tag=from-csv,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/creating_frames.py[tag=from-csv,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/creating_frames.R[tag=from-csv,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=from-csv,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=from-csv,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=from-csv,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=from-csv,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=from-csv,indent=0]
+----
+====
+
+[[reading-writing]]
+== Reading and writing
+
+
+Most readers are written in pure Kotlin and run everywhere MOLAP runs, the browser included; those that need a
+Java library are marked JVM.
+
+[cols="<1,<1,<1,<1,<1",options="header"]
+|===
+| Format | Module | Read | Write | Platforms
+
+| CSV, TSV | `+molap-csv+` (reader), `+molap+` (writer) | `+readCsv+` | `+toCsv+`, `+writeCsv+` | all
+| JSON records | `+molap+` | `+readJson+` | `+toJson+`, `+writeJson+` | all
+| Parquet, GeoParquet | `+molap+` | `+readParquet+`, `+ParquetDataFrame.open+` | `+writeParquet+` | all
+| Excel (xls, xlsx, ods) | `+molap-excel+` | `+readExcel+`, `+readOds+` | `+writeExcel+` (xlsx) | JVM, Wasm (read)
+| Arrow IPC, Feather | `+molap-arrow+` | `+readArrowFile+`, `+readArrowStream+`, `+readFeather+` |  | JVM
+| GeoJSON | `+molap-geojson+` | `+readGeoJson+` | `+writeGeoJson+` | all (files on the JVM)
+| GraphML, GEXF, Pajek, GML | `+molap-graphfiles+` | `+readGraphml+`, `+readGexf+`, `+readPajek+`, `+readGml+` | `+toGraphml+`, `+toGexf+`, `+toPajek+`, `+toGml+` | all (files on the JVM)
+| Shapefile | `+molap-shapefile+` | `+ShapefileDataFrame+` | — | all
+| GeoTIFF, Zarr, NetCDF | `+molap-raster+` | see <<rasters,Rasters>> | — | all (NetCDF on the JVM)
+| Databases | `+molap-jdbc+`, `+molap-jdbc-<vendor>+` | `+read+` | PostgreSQL, QuestDB | JVM
+|===
+
+[[reading-writing-csv]]
+=== CSV
+
+`+readCsv+` reads RFC 4180 text: quoted fields, line breaks within them, another delimiter. Empty fields are nulls.
+Integers become `+Int+`, decimals `+Double+`, and the other columns are passed to an `+AutoConverter+` (booleans,
+geometries) or kept as strings.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/ReadingWriting.kt[tag=csv,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ReadingWriting.java[tag=from-csv,indent=0]
+
+include::{java}/ReadingWriting.java[tag=to-csv,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/ReadingWriting.scala[tag=csv,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/reading-writing.test.mjs[tag=csv,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/reading-writing.test.ts[tag=csv,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/reading_writing.py[tag=csv,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/reading_writing.R[tag=csv,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/ReadingWriting.cs[tag=csv,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/reading_writing_test.dart[tag=csv,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/reading_writing_test.exs[tag=csv,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/reading_writing.rs[tag=csv,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/ReadingWriting.swift[tag=csv,indent=0]
+----
+====
+
+[NOTE]
+====
+Dates in ISO form (`+2026-01-05+`) stay strings when read from CSV; convert them as shown in
+<<time-series-dates,Time series>>.
+====
+
+[[reading-writing-json]]
+=== JSON
+
+`+toJson+` writes the rows as an array of records; `+readJson+` reads one back (or an object with such an array as
+`+data+`), the fields of nested objects as columns of their path (`+a.b+`).
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/ReadingWriting.kt[tag=json,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ReadingWriting.java[tag=to-json,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/ReadingWriting.scala[tag=json,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/reading-writing.test.mjs[tag=json,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/reading-writing.test.ts[tag=json,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/reading_writing.py[tag=json,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/reading_writing.R[tag=json,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/ReadingWriting.cs[tag=json,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/reading_writing_test.dart[tag=json,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/reading_writing_test.exs[tag=json,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/reading_writing.rs[tag=json,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/ReadingWriting.swift[tag=json,indent=0]
+----
+====
+
+[[reading-writing-parquet]]
+=== Parquet
+
+MOLAP reads and writes Parquet in common code, so also in the browser. The writer compresses with Brotli by default
+(`+ParquetOptions+` for zstd, gzip, Snappy). `+ParquetDataFrame.open+` reads a file's columns only when they are used and
+skips the row groups a filter rules out.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/ReadingWriting.kt[tag=parquet,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/ReadingWriting.scala[tag=parquet,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/reading-writing.test.mjs[tag=parquet,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/reading-writing.test.ts[tag=parquet,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/reading_writing.py[tag=parquet,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/reading_writing.R[tag=parquet,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/ReadingWriting.cs[tag=parquet,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/reading_writing_test.dart[tag=parquet,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/reading_writing_test.exs[tag=parquet,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/reading_writing.rs[tag=parquet,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/ReadingWriting.swift[tag=parquet,indent=0]
+----
+====
+
+[[reading-writing-geoparquet]]
+=== GeoParquet
+
+A column of geometries (JTS) is written as GeoParquet 2.0: WKB in Parquet's `+GEOMETRY+` type, with its `+geo+`
+metadata and bounding boxes. Geometries in another coordinate system are read in longitudes and latitudes.
+
+[source,kotlin]
+----
+include::{kotlin}/ReadingWriting.kt[tag=geoparquet,indent=0]
+----
+
+[[reading-writing-excel]]
+=== Excel
+
+`+molap-excel+` reads xls, xlsx and ods, and writes xlsx: the first row holds the names, numbers become `+Int+` or
+`+Double+`, dates instants.
+
+[source,kotlin]
+----
+include::{kotlin}/ReadingWriting.kt[tag=excel,indent=0]
+----
+
+[[reading-writing-arrow]]
+=== Arrow
+
+`+molap-arrow+` reads the Arrow IPC formats (file, stream, Feather) as pyarrow, Polars or DuckDB write them.
+
+[source,kotlin]
+----
+include::{kotlin}/ReadingWriting.kt[tag=arrow,indent=0]
+----
+
+[[reading-writing-databases]]
+=== Databases
+
+`+molap-jdbc+` reads a table or a query into a frame, streamed and typed by the column types of the database.
+A module per vendor adds its driver and its types: PostgreSQL (and PostGIS geometries), MySQL, SQL Server, Oracle,
+DB2, SQLite, DuckDB, ClickHouse, Snowflake, BigQuery, Redshift, Databricks, Trino, Hive. Connections can go through
+SSH tunnels and keep their secrets in the system's keychain.
+
+[source,kotlin]
+----
+include::{kotlin}/ReadingWriting.kt[tag=jdbc,indent=0]
+----
+
+[[selecting-filtering]]
+== Selecting and filtering
+
+
+[[selecting-filtering-columns]]
+=== Columns
+
+`+select+` keeps columns, by name or with a selector (`+numeric()+`, `+colsOf<Double>()+`, `+all() except cols(…)+`);
+`+remove+` drops them; `+rename+` renames them. All are views.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=select-columns,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Filtering.java[tag=select-columns,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/SelectingFiltering.scala[tag=select-columns,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/selecting-filtering.test.mjs[tag=select-columns,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/selecting-filtering.test.ts[tag=select-columns,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/selecting_filtering.py[tag=select-columns,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/selecting_filtering.R[tag=select-columns,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/SelectingFiltering.cs[tag=select-columns,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/selecting_filtering_test.dart[tag=select-columns,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/selecting_filtering_test.exs[tag=select-columns,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/selecting_filtering.rs[tag=select-columns,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/SelectingFiltering.swift[tag=select-columns,indent=0]
+----
+====
+
+Columns can also be moved (`+move+`, `+moveToStart+`, `+moveAfter+`, `+reorderColumns+`, `+sortColumnsByName+`).
+
+[[selecting-filtering-rows-by-position]]
+=== Rows by position
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=rows,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Filtering.java[tag=head,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/SelectingFiltering.scala[tag=rows,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/selecting-filtering.test.mjs[tag=rows,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/selecting-filtering.test.ts[tag=rows,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/selecting_filtering.py[tag=rows,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/selecting_filtering.R[tag=rows,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/SelectingFiltering.cs[tag=rows,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/selecting_filtering_test.dart[tag=rows,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/selecting_filtering_test.exs[tag=rows,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/selecting_filtering.rs[tag=rows,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/SelectingFiltering.swift[tag=rows,indent=0]
+----
+====
+
+`+take+`, `+takeLast+`, `+drop+`, `+dropLast+`, `+takeWhile+`, `+dropWhile+` and `+chunked+` complete the set.
+
+[[selecting-filtering-rows-by-a-predicate]]
+=== Rows by a predicate
+
+`+filter+` keeps the rows for which a lambda is true. The lambda gets a `+DataRow+`: `+row["city"]+` reads a value,
+`+row.double("price")+` and `+row.int("units")+` read numbers without boxing them. Outside the JVM (JavaScript,
+TypeScript, and the languages that use the C library), `+filter+` takes a condition in the
+<<expressions,expression language>> instead, evaluated over whole columns.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=filter,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Filtering.java[tag=filter,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/SelectingFiltering.scala[tag=filter,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/selecting-filtering.test.mjs[tag=filter,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/selecting-filtering.test.ts[tag=filter,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/selecting_filtering.py[tag=filter,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/selecting_filtering.R[tag=filter,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/SelectingFiltering.cs[tag=filter,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/selecting_filtering_test.dart[tag=filter,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/selecting_filtering_test.exs[tag=filter,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/selecting_filtering.rs[tag=filter,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/SelectingFiltering.swift[tag=filter,indent=0]
+----
+====
+
+With <<concepts-typed-column-keys,typed keys>>, reads are typed:
+
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=filter-typed,indent=0]
+----
+
+[[selecting-filtering-rows-by-a-column]]
+=== Rows by a column
+
+`+filterDouble+` and `+filterBy+` test one column, read as a whole: several times faster than a row lambda on large
+frames.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=filter-column,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Filtering.java[tag=filter-double,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/SelectingFiltering.scala[tag=filter-column,indent=0]
+----
+====
+
+[[selecting-filtering-rows-by-their-values]]
+=== Rows by their values
+
+`+xs+` keeps the rows with the values given (pandas' cross-section); `+distinct+` the first row of each distinct value
+(or combination of values).
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=xs,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/selecting_filtering.py[tag=xs,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/selecting_filtering.R[tag=xs,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/SelectingFiltering.cs[tag=unique,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/selecting_filtering_test.dart[tag=xs,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/selecting_filtering_test.exs[tag=unique,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/selecting_filtering.rs[tag=xs,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/SelectingFiltering.swift[tag=xs,indent=0]
+----
+====
+
+For a string condition such as `+units > 5 AND region = 'East'+`, use the
+<<expressions,expression language>>.
+
+[[selecting-filtering-duplicates]]
+=== Duplicates
+
+`+isDuplicated+` and `+isUnique+` add a `+Boolean+` column saying whether the values of the columns given are found in
+other rows; `+isFirstDistinct+` whether the row is the first with them. `+distinct(columns, keep = …)+` keeps the first
+row of each combination (`+Keep.FIRST+`), the last (`+Keep.LAST+`), or only those that have no other (`+Keep.NONE+`), in
+the order of the rows.
+
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=duplicates,indent=0]
+----
+
+[[selecting-filtering-the-largest-and-the-smallest]]
+=== The largest and the smallest
+
+`+topK+` keeps the `+k+` rows with the largest values of a column, largest first; `+bottomK+` the smallest. The numbers are
+selected rather than sorted, then only the `+k+` rows are sorted. Per group: `+groupBy(…).topK(k, by)+` (see
+<<grouping-window-functions,Grouping>>).
+
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=top-k,indent=0]
+----
+
+[[selecting-filtering-row-keys-are-kept]]
+=== Row keys are kept
+
+A view keeps the keys of the rows of its source: a row can be read by the same key in the source and in any view of
+it.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=keys-kept,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/SelectingFiltering.scala[tag=keys-kept,indent=0]
+----
+====
+
+[[expressions]]
+== Expressions
+
+
+MOLAP has a small expression language, written as text: `+units * price+`,
+`+IF units >= 5 THEN 'large' ELSE 'small'+`, `+UPPER(LEFT(city, 3))+`. Applications let their users type such
+formulas; the bindings of other languages use it for `+filter+` and `+withColumn+`, and <<sql,SQL>> for its
+expressions. Expressions are parsed once and evaluated over whole columns.
+
+Numbers compare by their value, whatever their class: 0.0 and -0.0 are equal, `+NaN+` is above every number and equal to itself.
+
+[[expressions-calculated-columns]]
+=== Calculated columns
+
+An `+ExpressionCalculatedColumn+` is a column of a `+WrappedDataFrame+` whose values an expression computes. The class
+of the column is inferred from the expression.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Expressions.kt[tag=expression-columns,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ComputedColumns.java[tag=expression,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Expressions.scala[tag=expression-columns,indent=0]
+
+include::{scala}/Expressions.scala[tag=frame-expressions,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/expressions.test.mjs[tag=expression-columns,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/expressions.test.ts[tag=expression-columns,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/expressions.py[tag=expression-columns,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/expressions.R[tag=expression-columns,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Expressions.cs[tag=expression-columns,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/expressions_test.dart[tag=expression-columns,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/expressions_test.exs[tag=expression-columns,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/expressions.rs[tag=expression-columns,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Expressions.swift[tag=expression-columns,indent=0]
+----
+====
+
+A calculated column can be used by another, and in any operation, such as a filter:
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Expressions.kt[tag=field-names,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/expressions.test.mjs[tag=field-names,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/expressions.test.ts[tag=field-names,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/expressions.py[tag=field-names,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/expressions.R[tag=field-names,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Expressions.cs[tag=field-names,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/expressions_test.dart[tag=field-names,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/expressions_test.exs[tag=field-names,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/expressions.rs[tag=field-names,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Expressions.swift[tag=field-names,indent=0]
+----
+====
+
+Calculated columns are views: they follow the changes of their frame, and of their expression.
+
+[source,kotlin]
+----
+include::{kotlin}/Expressions.kt[tag=expression-change,indent=0]
+----
+
+[[expressions-the-language]]
+=== The language
+
+[[expressions-literals]]
+==== Literals
+
+[cols="<1,<1",options="header"]
+|===
+| Literal | Examples
+
+| Booleans and null | `+TRUE+`, `+FALSE+`, `+NULL+`
+| Integers, longs | `+1+`, `+0x1F+`, `+1L+`
+| Decimals, floats | `+1.0+`, `+.5+`, `+2e6+`, `+1.0f+`
+| Strings | `+"text"+` or `+'text'+`, with `+\n \t \\ \' \"+`
+|===
+
+[[expressions-fields]]
+==== Fields
+
+A column is named as it is (`+price+`) or in brackets (`+[unit price]+`), for names with spaces or that clash with a
+keyword. Keywords are recognised in upper or lower case (`+AND+`, `+and+`); a mixed-case word is a field.
+
+[[expressions-operators]]
+==== Operators
+
+From the lowest precedence to the highest; binary operators are left-associative.
+
+[cols="<1,<1",options="header"]
+|===
+| Operators | Meaning
+
+| `+OR+`, `+\|\|+` | or
+| `+XOR+` | exclusive or
+| `+AND+`, `+&&+` | and
+| `+=+`, `+==+`, `+!=+`, `+<>+` | equality
+| `+<+`, `+>+`, `+<=+`, `+>=+` | comparison
+| `pass:c[+]`, `+-+`, `+%+` | addition (or concatenation, if either side is a string), subtraction, remainder
+| `+*+`, `+/+`, `+^+` | multiplication, division, power
+| `+-+`, `pass:c[+]`, `+NOT+`, `+!+` | unary
+|===
+
+[CAUTION]
+====
+`+%+` has the precedence of `pass:c[+]` and `+-+`, not of `+*+`: `pass:c[2 ^ 10 + 7 % 4]` is `pass:c[(1024 + 7) % 4]`. Use parentheses.
+====
+
+[[expressions-conditions]]
+==== Conditions
+
+`+IF test THEN x ELSE y+`, which can be nested: `IF units > 5 THEN 'large' ELSE IF units > 2 THEN 'medium' ELSE
+'small'`.
+
+[[expressions-sql-forms]]
+==== SQL forms
+
+[cols="<1,<1",options="header"]
+|===
+| Form | Meaning
+
+| `+CASE WHEN test THEN x [WHEN …] [ELSE y] END+` | the first value whose test is true (null without `+ELSE+`)
+| `+CASE x WHEN value THEN y … [ELSE z] END+` | the value matching `+x+`
+| `+x [NOT] IN (a, b, …)+` | one of the values
+| `+x [NOT] BETWEEN a AND b+` | from `+a+` to `+b+`, both included
+| `+x IS [NOT] NULL+` | whether the value is missing
+| `+x [NOT] LIKE 'Z%'+`, `+ILIKE+` | a pattern: `+%+` any text, `+_+` one character; `+ILIKE+` ignores case
+|===
+
+Their words (`+CASE+`, `+WHEN+`, `+END+`, `+IN+`, `+BETWEEN+`, `+IS+`, `+LIKE+`, `+ILIKE+`) are operators only where they are used
+so: a column of that name can still be named as it is.
+
+On the JVM, `+filter(expression)+` and `+add(column, expression)+` evaluate an expression over whole columns, a view
+like any other:
+
+[source,kotlin]
+----
+include::{kotlin}/Expressions.kt[tag=sql-forms,indent=0]
+----
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Expressions.kt[tag=operators,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/expressions.test.mjs[tag=operators,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/expressions.test.ts[tag=operators,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/expressions.py[tag=operators,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/expressions.R[tag=operators,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Expressions.cs[tag=operators,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/expressions_test.dart[tag=operators,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/expressions_test.exs[tag=operators,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/expressions.rs[tag=operators,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Expressions.swift[tag=operators,indent=0]
+----
+====
+
+[[expressions-functions]]
+==== Functions
+
+Function names are case-insensitive.
+
+[cols="<1,<1",options="header"]
+|===
+| Family | Functions
+
+| Row | `+ROW()+`: the position of the row, from 0
+| Numbers | `+ABS+`, `+ACOS+`, `+ASIN+`, `+ATAN+`, `+ATAN2+`, `+CEIL+`, `+CEILING+`, `+COS+`, `+COT+`, `+DEGREES+`, `+E+`, `+EXP+`, `+FLOOR+`, `+LOG+`, `+LOG2+`, `+LOG10+`, `+MAX+`, `+MIN+`, `+MOD+`, `+PI+`, `+POW+`, `+POWER+`, `+RADIANS+`, `+RAND+`, `+ROUND+` (to the nearest integer, halves up: -2.5 to -2), `+ROUND_HALF_AWAY(x [, digits])+` (halves away from zero, as SQL: -2.5 to -3), `+SIGN+`, `+SIN+`, `+SQRT+`, `+SUM+`, `+TAN+`, `+SAFELOG10+`, `+SAFESQRT+`
+| Strings | `+CAP+`, `+CONCAT+`, `+CONCAT_WS+`, `+FORMAT+`, `+INSERT+`, `+LENGTH+`, `+LOWER+`, `+LCASE+`, `+LEFT+`, `+LPAD+`, `+MID+`, `+POSITION+`, `+REVERSE+`, `+REPEAT+`, `+REPLACE(text, old, new)+` (`old` is the text itself; `+REGEXP_REPLACE+` takes a pattern), `+RIGHT+`, `+RPAD+`, `+SPACE+`, `+SUBSTRING+`, `+UPPER+`, `+UCASE+`
+| More numbers | `+CLIP(x, lower, upper)+`, `+LN+`, `+TRUNC+`, `+IS_NAN+`, `+TO_NUMBER+` (a text as a number, null if it is none)
+| More text | `+TRIM+`, `+LTRIM+`, `+RTRIM+`, `+CONTAINS+`, `+STARTS_WITH+`, `+ENDS_WITH+`, `+REGEXP_MATCHES+`, `+REGEXP_REPLACE+`, `+REGEXP_EXTRACT(text, pattern [, group])+`, `+SPLIT_PART(text, separator, n)+` (from 1; negative from the end)
+| Nulls | `+COALESCE(a, b, …)+`, `+NULLIF(a, b)+`, `+GREATEST(a, b, …)+` and `+LEAST(a, b, …)+` (of what is not null; `+MAX+` and `+MIN+` are null if one is), `+IS_TRUE(x)+` and `+IS_FALSE(x)+` (never null)
+| Dates and times | `+YEAR+`, `+MONTH+`, `+DAY+`, `+HOUR+`, `+MINUTE+`, `+SECOND+`, `+QUARTER+`, `+WEEKDAY+` (1 for Monday to 7), `+DAYOFYEAR+`, `+WEEK+` (ISO), `+DATE_TRUNC(unit, t)+`, `+TO_DATE+`, `+TO_DATETIME+`, `+DATE_DIFF(unit, from, to)+` (whole units: `+'day'+`, `+'week'+`, `+'month'+`, `+'year'+`, `+'hour'+`, `+'minute'+`, `+'second'+`)
+| Colours | `+RGB+`, `+RGBA+`, `+GRAY+`, `+HEX+`, `+HSB+`, `+HSBA+`, `+COLORINTERP+`
+|===
+
+The functions of dates and times take `+LocalDate+`, `+LocalDateTime+`, `+Instant+` (read in UTC) or ISO text, such as the
+dates of a CSV file before they are converted. `+DATE_TRUNC+` of a text gives a text.
+
+[source,kotlin]
+----
+include::{kotlin}/Expressions.kt[tag=text-dates,indent=0]
+----
+
+[[expressions-errors]]
+=== Errors
+
+`+ExpressionParser.parse+` throws a `+ParseException+` with the position of the error. A calculated column whose
+expression does not parse keeps the error and gives nulls; a row where the expression cannot be evaluated (a null
+or a value of the wrong type) gives a null there.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Expressions.kt[tag=parse-errors,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Expressions.scala[tag=parse-errors,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/expressions.test.mjs[tag=parse-errors,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/expressions.test.ts[tag=parse-errors,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/expressions.py[tag=parse-errors,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/expressions.R[tag=parse-errors,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Expressions.cs[tag=parse-errors,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/expressions_test.dart[tag=parse-errors,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/expressions_test.exs[tag=parse-errors,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/expressions.rs[tag=parse-errors,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Expressions.swift[tag=parse-errors,indent=0]
+----
+====
+
+[[computed-columns]]
+== Computed columns
+
+
+On the JVM a column can be computed by a lambda per row or by an expression over whole columns. Outside the JVM
+(JavaScript, TypeScript, and the languages that use the C library) it is an expression of the
+<<expressions,expression language>> written as text, `+withColumn("revenue", "units * price")+` or its
+equivalent in the language, which replaces a column of the same name.
+
+[[computed-columns-a-column-per-row]]
+=== A column per row
+
+`+add+` computes a column with a lambda per row. Its class is that of the lambda's result.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/ComputedColumns.kt[tag=add-lambda,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ComputedColumns.java[tag=add-lambda,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/ComputedColumns.scala[tag=add-lambda,indent=0]
+----
+====
+
+With typed keys:
+
+[source,kotlin]
+----
+include::{kotlin}/ComputedColumns.kt[tag=add-typed,indent=0]
+----
+
+Several at once:
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/ComputedColumns.kt[tag=add-several,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/computed_columns.py[tag=add-several,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/computed_columns.R[tag=add-several,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/ComputedColumns.cs[tag=add-several,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/computed_columns_test.dart[tag=add-several,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/computed_columns_test.exs[tag=add-several,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/computed_columns.rs[tag=add-several,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/ComputedColumns.swift[tag=add-several,indent=0]
+----
+====
+
+[[computed-columns-a-column-at-a-time]]
+=== A column at a time
+
+`+addComputed+` takes an expression over whole columns (`+col("units") * col("price")+`, `+abs+`, `+sqrt+`, `+min+`, `+max+`,
+literals): it reads the arrays of the columns and writes an array, with no row object and no boxing, several times
+faster than a lambda. For an expression written as text, see <<expressions,Expressions>>.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/ComputedColumns.kt[tag=add-computed,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/ComputedColumns.scala[tag=add-expression,indent=0]
+
+include::{scala}/ComputedColumns.scala[tag=with-column,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/computed-columns.test.mjs[tag=add-computed,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/computed-columns.test.ts[tag=add-computed,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/computed_columns.py[tag=add-computed,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/computed_columns.R[tag=add-computed,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/ComputedColumns.cs[tag=add-computed,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/computed_columns_test.dart[tag=add-computed,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/computed_columns_test.exs[tag=add-computed,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/computed_columns.rs[tag=add-computed,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/ComputedColumns.swift[tag=add-computed,indent=0]
+----
+====
+
+[[computed-columns-insert-replace-update-convert]]
+=== Insert, replace, update, convert
+
+`+insert+` puts a column at a position; `+replace(…).with(…)+` replaces one in its place; `+update(…).with(…)+` changes
+the values of columns (`+where+` limits it to some rows); `+convert(…).to<T>()+` changes their class, and
+`+convert(…).with(…)+` converts them with a function.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/ComputedColumns.kt[tag=insert-replace,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/computed-columns.test.mjs[tag=insert-replace,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/computed-columns.test.ts[tag=insert-replace,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/computed_columns.py[tag=insert-replace,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/computed_columns.R[tag=insert-replace,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/ComputedColumns.cs[tag=insert-replace,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/computed_columns_test.dart[tag=insert-replace,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/computed_columns_test.exs[tag=insert-replace,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/computed_columns.rs[tag=insert-replace,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/ComputedColumns.swift[tag=insert-replace,indent=0]
+----
+====
+
+[[computed-columns-statistics-of-a-row]]
+=== Statistics of a row
+
+`+rowSum+`, `+rowMean+`, `+rowMin+`, `+rowMax+`, `+rowMedian+`, `+rowPercentile+` and `+rowStd+` compute across the columns of a
+row, nulls left out.
+
+[source,kotlin]
+----
+include::{kotlin}/ComputedColumns.kt[tag=row-statistics,indent=0]
+----
+
+[[computed-columns-computed-columns-follow-their-source]]
+=== Computed columns follow their source
+
+Like every view, a computed column is computed again when its source changes.
+
+[source,kotlin]
+----
+include::{kotlin}/ComputedColumns.kt[tag=computed-live,indent=0]
+----
+
+[[sorting]]
+== Sorting
+
+
+`+sortBy+` and `+sortByDescending+` sort by one column or several, `+sortBy { }+` column by column in either direction.
+The sorts are stable and put nulls last unless asked. A sorted frame is a view: it sorts again when its source
+changes.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Sorting.kt[tag=sort-by,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Sorting.java[tag=sort-by,indent=0]
+
+include::{java}/Sorting.java[tag=sort-descending,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Sorting.scala[tag=sort-by,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/sorting.test.mjs[tag=sort-by,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/sorting.test.ts[tag=sort-by,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/sorting.py[tag=sort-by,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/sorting.R[tag=sort-by,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Sorting.cs[tag=sort-by,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/sorting_test.dart[tag=sort-by,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/sorting_test.exs[tag=sort-by,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/sorting.rs[tag=sort-by,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Sorting.swift[tag=sort-by,indent=0]
+----
+====
+
+[[sorting-column-by-column]]
+=== Column by column
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Sorting.kt[tag=sort-dsl,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Sorting.java[tag=sort-multi-key,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Sorting.scala[tag=sort-dsl,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/sorting.test.mjs[tag=sort-dsl,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/sorting.test.ts[tag=sort-dsl,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/sorting.py[tag=sort-dsl,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/sorting.R[tag=sort-dsl,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Sorting.cs[tag=sort-dsl,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/sorting_test.dart[tag=sort-dsl,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/sorting_test.exs[tag=sort-dsl,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/sorting.rs[tag=sort-dsl,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Sorting.swift[tag=sort-dsl,indent=0]
+----
+====
+
+[[sorting-by-a-comparator]]
+=== By a comparator
+
+`+sortWith+` takes a comparator of rows; `+reverse+` and `+shuffle+` reorder the rows.
+
+[source,kotlin]
+----
+include::{kotlin}/Sorting.kt[tag=sort-with,indent=0]
+----
+
+Numbers are sorted with a radix sort and strings by the codes of their dictionary, which is why MOLAP sorts a
+million rows in a few milliseconds (see the link:/benchmarks/[Benchmarks]).
+
+[[grouping]]
+== Grouping and aggregation
+
+
+`+groupBy+` groups the rows by the values of one column or several, in the order the groups first appear. The result
+of an aggregation is a frame with a row per group: the keys, then the aggregated columns. It is a view, computed
+again when its source changes and kept until then.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=group-sum,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Grouping.java[tag=group-by-sum,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Grouping.scala[tag=group-sum,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/grouping.test.mjs[tag=group-sum,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/grouping.test.ts[tag=group-sum,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/grouping.py[tag=group-sum,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/grouping.R[tag=group-sum,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Grouping.cs[tag=group-sum,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/grouping_test.dart[tag=group-sum,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/grouping_test.exs[tag=group-sum,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/grouping.rs[tag=group-sum,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Grouping.swift[tag=group-sum,indent=0]
+----
+====
+
+[[grouping-several-aggregations]]
+=== Several aggregations
+
+`+aggregate { }+` names each aggregated column: `+sum+`, `+mean+`, `+min+`, `+max+`, `+median+`, `+std+`, `+variance+`, `+first+`,
+`+count+`, `+countDistinct+`, `+percentile+`, and `+custom+`; `+corr("x", "y", into = "r")+` correlates two columns within
+each group. To keep rows rather than aggregate them, `+head(n)+` keeps the first `+n+` rows of each group: after
+`+sortByDescending("price")+`, the `+n+` dearest of each.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=group-aggregate,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Grouping.java[tag=group-by-aggregate,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Grouping.scala[tag=group-aggregate,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/grouping.test.mjs[tag=group-aggregate,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/grouping.test.ts[tag=group-aggregate,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/grouping.py[tag=group-aggregate,indent=0]
+
+include::{python}/grouping.py[tag=group-named,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/grouping.R[tag=group-aggregate,indent=0]
+
+include::{r}/grouping.R[tag=group-named,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Grouping.cs[tag=group-aggregate,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/grouping_test.dart[tag=group-aggregate,indent=0]
+
+include::{dart}/grouping_test.dart[tag=group-all,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/grouping_test.exs[tag=group-aggregate,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/grouping.rs[tag=group-aggregate,indent=0]
+
+include::{rust}/grouping.rs[tag=group-all,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Grouping.swift[tag=group-aggregate,indent=0]
+
+include::{swift}/Grouping.swift[tag=group-all,indent=0]
+----
+====
+
+[[grouping-keys-and-order]]
+=== Keys and order
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=group-keys,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Grouping.scala[tag=group-keys,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/grouping.test.mjs[tag=group-keys,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/grouping.test.ts[tag=group-keys,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/grouping.py[tag=group-keys,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/grouping.R[tag=group-keys,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Grouping.cs[tag=group-keys,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/grouping_test.dart[tag=group-keys,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/grouping_test.exs[tag=group-keys,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/grouping.rs[tag=group-keys,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Grouping.swift[tag=group-keys,indent=0]
+----
+====
+
+`+sortByCount+` and `+sortByKey+` order the groups; `+sortBy+` orders the rows within each group.
+
+[[grouping-the-groups-themselves]]
+=== The groups themselves
+
+A group-by also gives the rows of each group: the first or last row of each, the row of the smallest or largest
+value, each group as a frame of its own. Windows, cumulative sums, shifts and resampling also work within groups
+(see <<time-series-within-groups,Time series>>).
+
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=groups,indent=0]
+----
+
+[[grouping-window-functions]]
+=== Window functions
+
+`+over(keys)+` computes an aggregate per group and puts it on every row of the group, as Polars' `+over+` and SQL's
+window functions: `+sum+`, `+mean+`, `+min+`, `+max+`, `+median+`, `+std+`, `+variance+`, `+quantile+`, `+first+`, `+last+`, `+count+`,
+`+nUnique+`, `+product+`, or several at once with `+aggregate { }+`. It also ranks, accumulates (`+cumSum+`, `+cumMax+`…),
+shifts, differences (`+diff+`, `+pctChange+`) and fills (`+fillForward+`, `+fillBackward+`, `+interpolate+`) within each group.
+A column is replaced in its place, a new one added at the end; the rows keep their order (sort first for an order
+within the groups).
+
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=over,indent=0]
+----
+
+`+topK+` and `+bottomK+` of a group-by keep the `+k+` rows with the largest or smallest values of each group:
+
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=group-top-k,indent=0]
+----
+
+[[grouping-custom-aggregations]]
+=== Custom aggregations
+
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=group-custom,indent=0]
+----
+
+[TIP]
+====
+For aggregations that are drilled into and out of, sliced and diced interactively, the <<olap-cube,OLAP cube>>
+caches every level it computes.
+====
+
+[[joins]]
+== Joins
+
+
+Joins match the rows of two frames by the values of their key columns. The result is a view: it joins again when
+either frame changes. The examples join the sales with a table of cantons, which knows Winterthur (without sales)
+but not Lucerne:
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Joins.kt[tag=cantons,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Joins.java[tag=cantons,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Joins.scala[tag=cantons,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/joins.test.mjs[tag=cantons,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/joins.test.ts[tag=cantons,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/joins.py[tag=cantons,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/joins.R[tag=cantons,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Joins.cs[tag=cantons,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/joins_test.dart[tag=cantons,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/joins_test.exs[tag=cantons,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/joins.rs[tag=cantons,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Joins.swift[tag=cantons,indent=0]
+----
+====
+
+[[joins-inner-left-right-full]]
+=== Inner, left, right, full
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Joins.kt[tag=inner-left,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Joins.java[tag=inner-join,indent=0]
+
+include::{java}/Joins.java[tag=left-join,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Joins.scala[tag=inner-left,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/joins.test.mjs[tag=inner-left,indent=0]
+
+include::{javascript}/joins.test.mjs[tag=join-on,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/joins.test.ts[tag=inner-left,indent=0]
+
+include::{typescript}/joins.test.ts[tag=join-on,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/joins.py[tag=inner-left,indent=0]
+
+include::{python}/joins.py[tag=join-keys,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/joins.R[tag=inner-left,indent=0]
+
+include::{r}/joins.R[tag=join-keys,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Joins.cs[tag=inner-left,indent=0]
+
+include::{csharp}/Joins.cs[tag=join-columns,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/joins_test.dart[tag=inner-left,indent=0]
+
+include::{dart}/joins_test.dart[tag=join-on,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/joins_test.exs[tag=inner-left,indent=0]
+
+include::{elixir}/joins_test.exs[tag=join-columns,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/joins.rs[tag=inner-left,indent=0]
+
+include::{rust}/joins.rs[tag=join-on,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Joins.swift[tag=inner-left,indent=0]
+
+include::{swift}/Joins.swift[tag=join-on,indent=0]
+----
+====
+
+The keys can be several columns, and have other names in the other frame: `+join(other, JoinType.LEFT) { "customer" match "id" }+`.
+
+[[joins-semi-and-anti-joins]]
+=== Semi and anti joins
+
+`+filterJoin+` keeps the rows that have a match, without adding columns; `+excludeJoin+` keeps those that have none.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Joins.kt[tag=semi-anti,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Joins.java[tag=filter-join,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Joins.scala[tag=semi-anti,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/joins.test.mjs[tag=semi-anti,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/joins.test.ts[tag=semi-anti,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/joins.py[tag=semi-anti,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/joins.R[tag=semi-anti,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Joins.cs[tag=semi-anti,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/joins_test.dart[tag=semi-anti,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/joins_test.exs[tag=semi-anti,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/joins.rs[tag=semi-anti,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Joins.swift[tag=semi-anti,indent=0]
+----
+====
+
+[[joins-columns-in-both-frames]]
+=== Columns in both frames
+
+A column found in both frames, other than the keys, must be renamed: by `+onCollision+`, or by suffixes as in pandas.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Joins.kt[tag=collisions,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Joins.scala[tag=collisions,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/joins.test.mjs[tag=collisions,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/joins.test.ts[tag=collisions,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/joins.py[tag=collisions,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/joins.R[tag=collisions,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Joins.cs[tag=collisions,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/joins_test.dart[tag=collisions,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/joins_test.exs[tag=collisions,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/joins.rs[tag=collisions,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Joins.swift[tag=collisions,indent=0]
+----
+====
+
+[[joins-on-a-condition]]
+=== On a condition
+
+`+joinWith+` pairs the rows for which a condition is true, for ranges and other matches that are not equalities
+(`+innerJoinWith+`, `+leftJoinWith+`, `+rightJoinWith+`, `+fullJoinWith+`, `+filterJoinWith+`, `+excludeJoinWith+`).
+
+[source,kotlin]
+----
+include::{kotlin}/Joins.kt[tag=join-with,indent=0]
+----
+
+[[joins-as-of-joins]]
+=== As-of joins
+
+`+mergeAsof+` pairs each row with the last row of the other at or before its key (pandas' `+merge_asof+`): numbers,
+dates or times; `+FORWARD+` or `+NEAREST+` instead; within a tolerance; within groups (`+by+`). Neither frame needs to be
+sorted.
+
+[source,kotlin]
+----
+include::{kotlin}/Joins.kt[tag=merge-asof,indent=0]
+----
+
+Spatial joins, on how geometries relate, are in <<spatial,Spatial>>.
+
+[[reshaping]]
+== Reshaping
+
+
+[[reshaping-pivot]]
+=== Pivot
+
+`+pivot+` turns the values of a column into columns, aggregating the rows of each cell: `+sum+`, `+mean+`, `+min+`, `+max+`,
+`+count+` (`+pivotCounts+`), or whether there is a row (`+pivotMatches+`).
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Reshaping.kt[tag=pivot,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Reshaping.scala[tag=pivot,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/reshaping.test.mjs[tag=pivot,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/reshaping.test.ts[tag=pivot,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/reshaping.py[tag=pivot,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/reshaping.R[tag=pivot,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Reshaping.cs[tag=pivot,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/reshaping_test.dart[tag=pivot,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/reshaping_test.exs[tag=pivot,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/reshaping.rs[tag=pivot,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Reshaping.swift[tag=pivot,indent=0]
+----
+====
+
+[[reshaping-gather-melt]]
+=== Gather (melt)
+
+`+gather+` turns columns into rows of a key and a value, the opposite of a pivot.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Reshaping.kt[tag=gather,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Reshaping.scala[tag=gather,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/reshaping.test.mjs[tag=gather,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/reshaping.test.ts[tag=gather,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/reshaping.py[tag=gather,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/reshaping.R[tag=gather,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Reshaping.cs[tag=gather,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/reshaping_test.dart[tag=gather,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/reshaping_test.exs[tag=gather,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/reshaping.rs[tag=gather,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Reshaping.swift[tag=gather,indent=0]
+----
+====
+
+[[reshaping-explode-and-implode]]
+=== Explode and implode
+
+[source,kotlin]
+----
+include::{kotlin}/Reshaping.kt[tag=explode,indent=0]
+----
+
+[[reshaping-split-and-merge]]
+=== Split and merge
+
+`+split+` cuts the text of a column into several columns; `+merge+` joins columns into one, by default their texts
+separated by commas, or by a function of their values.
+
+[source,kotlin]
+----
+include::{kotlin}/Reshaping.kt[tag=split-merge,indent=0]
+----
+
+[[reshaping-transpose-and-concat]]
+=== Transpose and concat
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Reshaping.kt[tag=transpose-concat,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/reshaping.test.mjs[tag=transpose-concat,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/reshaping.test.ts[tag=transpose-concat,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/reshaping.py[tag=concat,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/reshaping.R[tag=concat,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Reshaping.cs[tag=concat,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/reshaping_test.dart[tag=concat,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/reshaping_test.exs[tag=concat,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/reshaping.rs[tag=concat,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Reshaping.swift[tag=concat,indent=0]
+----
+====
+
+[[reshaping-side-by-side]]
+=== Side by side
+
+`+hconcat+` puts the columns of two frames of as many rows side by side (Polars' horizontal concat); they must not
+have a column in common.
+
+[source,kotlin]
+----
+include::{kotlin}/Reshaping.kt[tag=hconcat,indent=0]
+----
+
+[[reshaping-one-hot-columns]]
+=== One-hot columns
+
+`+toDummies+` replaces a column by a column of 0 and 1 per distinct value, named `+column_value+` (Polars' `+to_dummies+`,
+pandas' `+get_dummies+`), ordered by the values; `+dropFirst = true+` leaves the first out. A lambda can name them.
+
+[source,kotlin]
+----
+include::{kotlin}/Reshaping.kt[tag=to-dummies,indent=0]
+----
+
+All of these are views, computed again when their source changes.
+
+[[sql]]
+== SQL
+
+
+MOLAP runs SQL `+SELECT+` queries over frames. A query is not interpreted row by row: it is translated to MOLAP's own
+operations, which work on whole columns. `+WHERE+` and `+HAVING+` become filters, the items of the `+SELECT+` computed
+columns (both evaluated a column at a time), `+GROUP BY+` the grouping kernel of <<grouping,`+groupBy+`>>, `+JOIN+`
+MOLAP's <<joins,joins>> on equal keys, `+ORDER BY+` its stable <<sorting,sorts>>. The result is a frame, its rows
+numbered from 0. Where those operations give a view, it is a view of the frames queried, computed again when they
+change.
+
+On a million rows, `+SELECT category, SUM(value), COUNT(*) FROM t GROUP BY category+` takes 3.3 ms, against 2.7 ms for
+the same `+groupBy("category").aggregate { … }+` called directly.
+
+[[sql-one-frame]]
+=== One frame
+
+`+sql+` queries a frame as the table `+self+` (or another name given as its second argument).
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Sql.kt[tag=sql-query,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/sql.test.mjs[tag=sql-query,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/sql.test.ts[tag=sql-query,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/sql.py[tag=sql-query,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/sql.R[tag=sql-query,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Sql.cs[tag=sql-query,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/sql_test.dart[tag=sql-query,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/sql_test.exs[tag=sql-query,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/sql.rs[tag=sql-query,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Sql.swift[tag=sql-query,indent=0]
+----
+====
+
+[[sql-several-frames]]
+=== Several frames
+
+A `+SqlContext+` holds frames under names: `+register+` adds one (replacing a frame of the same name), `+unregister+`
+removes it, `+tables+` lists them, `+execute+` runs a query over them.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Sql.kt[tag=sql-context,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/sql.test.mjs[tag=sql-context,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/sql.test.ts[tag=sql-context,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/sql.py[tag=sql-context,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/sql.R[tag=sql-context,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Sql.cs[tag=sql-context,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/sql_test.dart[tag=sql-context,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/sql_test.exs[tag=sql-context,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/sql.rs[tag=sql-context,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Sql.swift[tag=sql-context,indent=0]
+----
+====
+
+Tables are joined with `+JOIN … ON+` equalities, or `+USING (columns)+`:
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Sql.kt[tag=sql-join,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/sql.test.mjs[tag=sql-join,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/sql.test.ts[tag=sql-join,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/sql.py[tag=sql-join,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/sql.R[tag=sql-join,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Sql.cs[tag=sql-join,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/sql_test.dart[tag=sql-join,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/sql_test.exs[tag=sql-join,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/sql.rs[tag=sql-join,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Sql.swift[tag=sql-join,indent=0]
+----
+====
+
+[[sql-clauses]]
+=== Clauses
+
+`+WITH+` queries, `+CASE+`, `+IN+`, `+LIKE+`, `+HAVING+`, positions in `+GROUP BY+` and `+ORDER BY+`, and set operations:
+
+[source,kotlin]
+----
+include::{kotlin}/Sql.kt[tag=sql-clauses,indent=0]
+----
+
+[[sql-recursive]]
+=== Recursive queries
+
+A `+WITH RECURSIVE+` query reads its own rows. It starts with those of its first query; its second one, after `+UNION ALL+` or `+UNION+`, is then
+run on the rows that came last, until it gives no more. It is new in 2027.1.0.
+
+[source,kotlin]
+----
+include::{kotlin}/Sql.kt[tag=sql-recursive,indent=0]
+----
+
+* With `+UNION+`, a row that is there already is left out. In a network whose links go round, this ends a query of the nodes that can be
+reached; with `+UNION ALL+` a condition must, such as the one on `+w.km+` above.
+* In the second query, the name stands for the rows that came last, not for all rows so far. So do the aggregates in it.
+* `+ORDER BY+` and `+LIMIT+` belong in the query that reads the result: the recursion does not stop early for them.
+* A query that has not ended after 100,000 steps, or that has more than 50 million rows or about 1 GB of values, is stopped with an error.
+So is one with a join of more than 200 million rows in a step.
+* For hierarchies and networks, the <<sql-table-functions,table functions>> are shorter, and find a row that is below itself.
+
+[[sql-table-functions]]
+=== Networks and hierarchies
+
+[NOTE]
+====
+New in 2027.1.0, and experimental: names and results may still change.
+====
+
+A table of links is a <<networks,network>>, and a table whose rows name the one above them a <<hierarchies,hierarchy>>. The functions
+below take such a table in the `+FROM+` of a query and give one with the answers, to filter, join and group like any other. They are those of the Kotlin API,
+with the same results, and work in every language that MOLAP runs SQL in.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Sql.kt[tag=sql-networks,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/sql.test.mjs[tag=sql-networks,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/sql.test.ts[tag=sql-networks,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/sql.py[tag=sql-networks,indent=0]
+----
+====
+
+[cols="<3,<3",options="header"]
+|===
+| Function | The columns that it gives
+
+| `+components(links, from, to)+` | `+component+`: the connected part of the node, by its number
+| `+strong_components(links, from, to)+` | `+component+`: the nodes that all reach one another along the links
+| `+degrees(links, from, to)+` | `+degree+`, `+in_degree+`, `+out_degree+`, `+neighbors+`
+| `+distances(links, from, to, start)+` | `+distance+` from the node `+start+`: by the column `+length+`, or the number of links; null if there is no way
+| `+pagerank(links, from, to)+` | `+rank+`; with `+weight+` and `+damping+`
+| `+centrality(links, from, to)+` | `+betweenness+`, `+closeness+`; with `+length+` and `+samples+`
+| `+cores(links, from, to)+` | `+core+`
+| `+clustering(links, from, to)+` | `+triangles+`, `+clustering+`
+| `+communities(links, from, to)+` | `+community+`; with `+weight+` and `+resolution+`
+| `+louvain(links, from, to)+` | `+community+`; with `+weight+`
+| `+topological_order(links, from, to)+` | `+position+` in an order where each node comes after those that lead to it
+| `+quantities(links, from, to, of, quantity)+` | the parts of the node `+of+`, with `+quantity+`: how much of each there is in one of it
+| `+shortest_path(links, from, to, start, end)+` | the links of the shortest way, one after the other, with all their columns; with `+length+`
+| `+hierarchy(rows, id, parent)+` | the rows with `+level+`, `+root+`, `+leaf+`, `+descendants+` and `+path+`; with `+name+`, the column that `+path+` and `+root+` show, and `+separator+`
+| `+descendants(rows, id, parent)+` | a row for each pair of a row and one above it: `+ancestor+`, `+descendant+` and the `+levels+` between them; with `+include_self => TRUE+` also each with itself
+|===
+
+* The table is a registered one, a `+WITH+` query, or a query in parentheses: `+components((SELECT * FROM flights WHERE km < 5000), 'origin', 'destination')+`.
+* Columns are named in single quotes, in double quotes or without. A node is given by its key: a number, or anything else as a text in single quotes, such as `+'2026-12-28'+` or `+'2026-12-28 10:30:00'+`, a time with a zone with it: `+'2026-12-28 10:30:00Z'+`.
+* What is optional is given by its name, after the others: `+pagerank(flights, 'origin', 'destination', weight => 'passengers')+`.
+* `+directed => FALSE+` follows the links both ways, in `+degrees+`, `+distances+`, `+pagerank+`, `+centrality+` and `+shortest_path+`.
+* The functions of the nodes give a row for each, its key in the column `+node+`. With a table of the nodes, `+nodes => airports, key => 'iata'+`, they
+give all its rows with all its columns, also those of nodes without a link; a link to a node that is not in it is then an error.
+* `+descendants+` with `+GROUP BY ancestor+` gives the totals of everything below each row that has any; with `+include_self => TRUE+` those of
+all rows, each with its own value. Of a deep hierarchy it is large: it has a row for each of its pairs, 50 million at most.
+
+[[sql-errors]]
+=== Errors
+
+A query that is not valid, or uses SQL that MOLAP does not support, fails with an `+SqlException+` (an `+Error+` in
+JavaScript) whose message says what is wrong and where, with an excerpt of the query:
+`+Expected an expression in GROUP BY but found end of query (at position 42: "…) FROM self GROUP BY⟨here⟩")+`.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Sql.kt[tag=sql-errors,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/sql.test.mjs[tag=sql-errors,indent=0]
+----
+====
+
+[[sql-in-each-language]]
+=== In each language
+
+[cols="<1,<1,<1",options="header"]
+|===
+| Language | One frame | Several frames
+
+| Kotlin | `+df.sql(query, tableName = "self")+` (`+org.molap.sql+`) | `+SqlContext().register(name, df).execute(query)+`
+| Java, Scala | `+SqlContextKt.sql(df, query, "self")+` | `+new SqlContext().register(name, df).execute(query)+`
+| The cross-language API (`+org.molap.api+`) | `+frame.sql(query)+` | `+org.molap.api.SqlContext+`: `+register+`, `+unregister+`, `+tables+`, `+execute+`
+| JavaScript, TypeScript | `+df.sql(query, tableName?)+` | `+new SqlContext().register(name, df).execute(query)+`
+| C (`+molap.h+`) | `+molap_sql(frame, query)+` | `+molap_context_new+`, `+molap_context_register+`, `+molap_context_unregister+`, `+molap_context_tables+`, `+molap_context_execute+`, `+molap_context_free+`; errors as `+NULL+`, the message from `+molap_last_error+`
+|===
+
+The bindings over the C library (Python, R, C&#35;, Dart, Elixir, Rust, Swift) wrap those functions in the idiom of
+their language: a `+sql+` method or function on a frame, and a context of named frames, as the tabs above show.
+
+[[sql-what-is-supported]]
+=== What is supported
+
+* `+SELECT [DISTINCT] expr [AS alias], …+`, `+*+` and `+t.*+`; a `+SELECT+` without `+FROM+` (`pass:c[SELECT 1 + 2]`).
+* `+FROM+` a registered table `+[AS] t+`, a subquery `+(SELECT …) [AS] s+`, a `+WITH [RECURSIVE] name [(columns)] AS (…)+` query, or a <<sql-table-functions,table function>> of a network or a hierarchy.
+* `+[INNER] JOIN+`, `+LEFT+`, `+RIGHT+` and `+FULL [OUTER] JOIN … ON+` equalities joined by `+AND+` (any other condition of an inner join filters its pairs), `+USING (columns)+`, `+CROSS JOIN+`, `+FROM a, b+`. Names qualified (`+t.col+`) or quoted (`+"x"+`, `pass:[&#96;x&#96;]`, `+[x]+`).
+* `+WHERE+`, `+GROUP BY+` (expressions, aliases or positions), `+HAVING+`, `+ORDER BY+` (expressions, aliases or positions, `+ASC+`/`+DESC+`, `+NULLS FIRST+`/`+LAST+`; nulls last by default, as DuckDB), `+LIMIT n [OFFSET m]+`.
+* `+UNION ALL+`, `+UNION+`, `+EXCEPT+`, `+INTERSECT+`, from left to right, with an `+ORDER BY+` and `+LIMIT+` of the whole.
+* Aggregates of any expression: `+COUNT(*)+`, `+COUNT(x)+`, `+COUNT(DISTINCT x)+`, `+SUM+`, `+AVG+`/`+MEAN+`, `+MIN+`, `+MAX+`, `+MEDIAN+`, `+STDDEV+`/`+STDDEV_SAMP+`/`+STD+`, `+STDDEV_POP+`, `+VARIANCE+`/`+VAR_SAMP+`/`+VAR+`, `+VAR_POP+`, `+FIRST+`/`+ANY_VALUE+`, `+LAST+`, `+PERCENTILE_CONT(p) WITHIN GROUP (ORDER BY x [DESC])+`, `+QUANTILE(x, p)+`/`+QUANTILE_CONT(x, p)+` (linear). Nulls are ignored, a group without a value gives null, and an aggregate without `+GROUP BY+` gives one row even over no row. Aggregates can be used inside expressions: `+SUM(a) / COUNT(*)+`, `+ROUND(AVG(x), 2)+`.
+* Expressions: MOLAP's <<expressions,expression language>> (arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+CASE+`, `+IN+`, `+BETWEEN+`, `+IS [NOT] NULL+`, `+LIKE+`/`+ILIKE+`, its functions), plus `+||+`, `+CAST(x AS DOUBLE | VARCHAR | DATE | TIMESTAMP)+` (a text that is no number is null `+AS DOUBLE+`, not an error), `+DATE '…'+`, `+TIMESTAMP '…'+`, `+ROUND(x)+` and `+ROUND(x, n)+` (halves away from zero), `+SUBSTRING+`/`+SUBSTR+` and `+STRPOS+`/`+INSTR+`/`+POSITION(a IN b)+` counting from 1, and `+IFNULL+`, `+NVL+`, `+GREATEST+`, `+LEAST+`, `+LEN+`, `+CHAR_LENGTH+`.
+* Conditions (`+WHERE+`, `+HAVING+`, `+ON+`, `+CASE WHEN+`, and those that `+GROUP BY+` groups by) follow SQL's logic of three values: `+NULL OR TRUE+` is true, `+NOT NULL+` and `+NULL = NULL+` are null, a `+CASE+` goes past a null condition, and nothing is known to be `+NOT IN+` a list with a null. A number is true if it is not 0; a text is no condition.
+
+The SQL engine is tested against results computed by hand on the JVM, JavaScript and Wasm, and on the JVM against
+DuckDB: 93 queries over generated tables, 3,000 rows with nulls, a hierarchy and a network among them, give the same results.
+
+[[sql-what-is-not-supported]]
+=== What is not supported
+
+Window functions (`+OVER+`: use <<grouping-window-functions,`+over+`>> in Kotlin), subqueries in expressions
+(`+IN (SELECT …)+`, `+EXISTS+`, scalar subqueries), conditions of outer joins other than equalities, `+GROUP BY ROLLUP+`,
+`+CUBE+` and `+GROUPING SETS+` (the <<olap-cube,OLAP cube>> does this), `+DISTINCT+` in aggregates other than
+`+COUNT+`, `+FILTER (WHERE …)+`, `+NATURAL+`, `+ASOF+`, `+SEMI+`, `+ANTI+` and `+LATERAL+` joins (MOLAP has
+<<joins,as-of, semi and anti joins>> as operations), `+INTERVAL+`, `+CAST+` to integers,
+`+x::type+`, and statements other than `+SELECT+`. Each fails with an error that names it.
+
+.Where results differ from standard SQL
+[CAUTION]
+====
+* `+/+` of two integers is an integer division, and `+%+` of decimals the IEEE remainder, as in MOLAP's expression language: write `+units * 1.0 / n+` for a decimal result.
+* Outside conditions, expressions keep MOLAP's null semantics: `+a = b+` with both null is true in a `+SELECT+` item, and `+a > 1+` with a null is null in a column of numbers. In one of texts or without one class (`+Any+`), a null comes before every value: `+a > 1+` is false and `+a < 1+` true.
+* `+CONCAT+` and `+||+` join texts: `+CONCAT+` takes a null as an empty text, `+a || b+` is null if either is, as in standard SQL.
+* Among `+COALESCE+`, `+GREATEST+` and `+LEAST+` of numbers, a column without one class (`+Any+`) counts as decimals; a text in it is null there.
+* `+EXCEPT+` and `+INTERSECT+` do not match nulls with one another; `+UNION+` and `+DISTINCT+` do.
+* In a table that can change, a column without one class (`+Any+`) stays so in a `+UNION+` or a recursive query with one of numbers, as what
+it holds can become anything: `+SUM(x)+`, `+AVG(x)+` or `+x + 1+` of it needs `+CAST(x AS DOUBLE)+`, as of the column itself. In a table that never
+changes, such as a column store, the result of a database query or a file of JSON, GeoJSON or shapes, its values tell the class. For a data frame
+of your own that never changes, say so: override `+isStill+`.
+* Numbers are matched by value, whole or with decimals, also those of several classes in one column (`+1+` and `+1.0+` in one of `+Any+`): in `+GROUP BY+`, `+DISTINCT+`, `+COUNT(DISTINCT x)+`, as keys of joins and in `+UNION+`, `+EXCEPT+` and `+INTERSECT+`. `+GROUP BY+` and `+DISTINCT+` show the first of them. A number and a text are never equal there.
+* `+0.0+` and `+-0.0+` are one value in SQL, as in DuckDB, but two in the `+groupBy+`, `+distinct+`, `+join+` and `+sortBy+` of frames.
+====
+
+[[missing-values]]
+== Missing values
+
+
+A missing value is a `+null+`, in a column of any class. A `+Double+` column can also hold `+NaN+`, which is a number.
+The family of `+*Nulls+` functions handles nulls, `+*NaNs+` handles NaN, and `+*NA+` handles both, as pandas does.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/MissingValues.kt[tag=data,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/MissingValues.scala[tag=data,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/missing-values.test.mjs[tag=data,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/missing-values.test.ts[tag=data,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/missing_values.py[tag=data,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/missing_values.R[tag=data,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/MissingValues.cs[tag=data,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/missing_values_test.dart[tag=data,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/missing_values_test.exs[tag=data,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/missing_values.rs[tag=data,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/MissingValues.swift[tag=data,indent=0]
+----
+====
+
+[[missing-values-dropping-rows]]
+=== Dropping rows
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/MissingValues.kt[tag=drop,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/MissingValues.scala[tag=drop,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/missing-values.test.mjs[tag=drop,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/missing-values.test.ts[tag=drop,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/missing_values.py[tag=drop,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/missing_values.R[tag=drop,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/MissingValues.cs[tag=drop,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/missing_values_test.dart[tag=drop,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/missing_values_test.exs[tag=drop,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/missing_values.rs[tag=drop,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/MissingValues.swift[tag=drop,indent=0]
+----
+====
+
+[[missing-values-filling]]
+=== Filling
+
+`+fillNulls+`, `+fillNaNs+` and `+fillNA+` select the cells to fill; `+withValue+`, `+withZero+`, `+withNull+` or `+with { }+`
+fill them.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/MissingValues.kt[tag=fill,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/MissingValues.scala[tag=fill,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/missing-values.test.mjs[tag=fill,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/missing-values.test.ts[tag=fill,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/missing_values.py[tag=fill,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/missing_values.R[tag=fill,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/MissingValues.cs[tag=fill,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/missing_values_test.dart[tag=fill,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/missing_values_test.exs[tag=fill,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/missing_values.rs[tag=fill,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/MissingValues.swift[tag=fill,indent=0]
+----
+====
+
+[CAUTION]
+====
+`+withZero()+` puts an `+Int+` 0 in a null cell whatever the class of its column: in a `+Double+` column, use
+`+withValue(0.0)+`.
+====
+
+[[missing-values-fill-strategies-and-interpolation]]
+=== Fill strategies and interpolation
+
+After `+fillNulls+` (or `+fillNaNs+`, `+fillNA+`), `+forward+` carries the last value forward and `+backward+` the next one
+back, at most `+limit+` cells in a row; `+withMean+`, `+withMedian+`, `+withMin+` and `+withMax+` fill with a statistic of the
+column (a column of integers stays one, the mean truncated, as Polars). `+interpolate+` fills the nulls of a column
+linearly between the numbers around them, by position or by the values of another column (`+by+`, numbers or times);
+the nulls before the first number and after the last stay null. Within groups:
+`+over("sensor").fillForward("kwh")+`, or `+groupBy("sensor").interpolate("kwh")+`.
+
+[source,kotlin]
+----
+include::{kotlin}/MissingValues.kt[tag=fill-strategies,indent=0]
+----
+
+[[missing-values-in-statistics]]
+=== In statistics
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/MissingValues.kt[tag=statistics-skip,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/MissingValues.scala[tag=statistics-skip,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/missing_values.py[tag=statistics-skip,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/missing_values.R[tag=statistics-skip,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/MissingValues.cs[tag=statistics-skip,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/missing_values_test.dart[tag=statistics-skip,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/missing_values_test.exs[tag=statistics-skip,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/missing_values.rs[tag=statistics-skip,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/MissingValues.swift[tag=statistics-skip,indent=0]
+----
+====
+
+[[time-series]]
+== Time series
+
+
+MOLAP's time-series operations follow pandas (and, for windows of time, dynamic groups and upsampling, Polars): their
+results are those of pandas 3.1 and Polars 2.2, checked by MOLAP's tests.
+Each adds a column (or replaces one) and is a view, computed again when its source changes. They work on
+`+LocalDate+`, `+LocalDateTime+`, `+Instant+` (kotlinx-datetime) and `+DateTimeTz+`.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=data,indent=0]
+----
+
+[[time-series-dates]]
+=== Dates
+
+The CSV reader keeps ISO dates as text. On the JVM `+convert+` makes them dates; through the C library, the
+expression `+TO_DATE(date)+` does, and the date values of the language (`+datetime.date+`, `+Date+`, `+DateOnly+`, `+DateTime+`…) make
+columns of dates or date-times.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=parse-dates,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/dates.py[tag=dates,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/dates.R[tag=dates,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Dates.cs[tag=dates,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/dates_test.dart[tag=dates,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/dates_test.exs[tag=dates,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/dates.rs[tag=dates,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Dates.swift[tag=dates,indent=0]
+----
+====
+
+[[time-series-shift-and-diff]]
+=== Shift and diff
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=shift-diff,indent=0]
+----
+
+[[time-series-rolling-windows]]
+=== Rolling windows
+
+`+rolling(window)+` gives `+sum+`, `+mean+`, `+min+`, `+max+`, `+std+`, `+variance+`, `+median+`, `+quantile+`, `+count+` and `+apply+`
+over a moving window of rows, ending at each row or centred on it (`+center = true+`); a row has a result once its
+window holds `+minPeriods+` numbers.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=rolling,indent=0]
+----
+
+[[time-series-windows-of-time]]
+==== Windows of time
+
+`+rolling(on, period)+` takes the rows within a `+Duration+` of each row's time instead of a number of rows, as Polars'
+`+rolling+` on a time column: by default the `+period+` up to the row's time, the rows of the same time included
+(`+closed+`, `+offset+` and `+minPeriods+` change that). The frame need not be sorted by time. Its statistics are those of
+the windows of rows: `+sum+`, `+mean+`, `+min+`, `+max+`, `+variance+`, `+std+`, `+median+`, `+quantile+`, `+count+`; also per group.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=rolling-time,indent=0]
+----
+
+[[time-series-exponential-weighting]]
+=== Exponential weighting
+
+`+ewm+` gives exponentially weighted `+mean+`, `+variance+` and `+std+`, the decay given by `+alpha+`, `+span+`, `+com+` or
+`+halfLife+`, with or without `+adjust+`.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=ewm,indent=0]
+----
+
+[[time-series-resampling]]
+=== Resampling
+
+`+resample+` bins the rows by time, from milliseconds to years (`+"15min"+`, `+"h"+`, `+"D"+`, `+"W"+`, `+"MS"+`, `+"QS"+`,
+`+"YS"+` or a `+Frequency+`), in a time zone, every bin from the first to the last a row, empty ones included.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=resample,indent=0]
+----
+
+[[time-series-dynamic-groups]]
+==== Dynamic groups
+
+`+groupByDynamic+` groups the rows in windows of time as Polars' `+group_by_dynamic+`: a window starts at every step of
+`+every+` and lasts `+period+` (by default as long as `+every+`; longer, the windows overlap and a row can be in several),
+its bounds and its label set by `+closed+` and `+label+`, within the groups of `+by+` if given. Windows without a row are
+left out. The frequencies are `+Frequency+` values or aliases: `+"15min"+`, `+"2h"+`, `+"1d"+`, `+"1w"+`, `+"1mo"+`, `+"1q"+`,
+`+"1y"+`.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=group-by-dynamic,indent=0]
+----
+
+[[time-series-upsampling]]
+==== Upsampling
+
+`+upsample+` adds a row at every step of a frequency between the first time and the last (within the groups of `+by+`),
+the new rows null but for their time and groups, to be filled by a
+<<missing-values-fill-strategies-and-interpolation,fill strategy>>.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=upsample,indent=0]
+----
+
+[[time-series-within-groups]]
+=== Within groups
+
+A group-by gives the same operations within each group, the rows of a group in their order.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=group-windows,indent=0]
+----
+
+[[time-series-date-offsets]]
+=== Date offsets
+
+`+DateOffset+` moves dates as pandas' offsets do: days, weeks (to a weekday), months, business days, month, quarter
+and year ends and starts, business month ends and starts, by aliases (`+"B"+`, `+"ME"+`, `+"QS"+`…) too. A
+`+BusinessCalendar+` sets the weekend and the holidays. On frames: `+offset+`, `+rollForward+`, `+rollBack+`, `+isOnOffset+`,
+`+businessDaysBetween+`; for dates: `+plus+`, `+range+`.
+
+[source,kotlin]
+----
+include::{kotlin}/TimeSeries.kt[tag=offsets,indent=0]
+----
+
+[[statistics]]
+== Statistics
+
+
+The statistics of a column read it as an array; those of an immutable column are kept once computed. Nulls are left
+out.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=column-statistics,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Statistics.scala[tag=column-statistics,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/statistics.test.mjs[tag=column-statistics,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/statistics.test.ts[tag=column-statistics,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/statistics.py[tag=column-statistics,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/statistics.R[tag=column-statistics,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Statistics.cs[tag=column-statistics,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/statistics_test.dart[tag=column-statistics,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/statistics_test.exs[tag=column-statistics,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/statistics.rs[tag=column-statistics,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Statistics.swift[tag=column-statistics,indent=0]
+----
+====
+
+[[statistics-describe]]
+=== Describe
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=describe,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Statistics.scala[tag=describe,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/statistics.test.mjs[tag=describe,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/statistics.test.ts[tag=describe,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/statistics.py[tag=describe,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/statistics.R[tag=describe,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Statistics.cs[tag=describe,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/statistics_test.dart[tag=describe,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/statistics_test.exs[tag=describe,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/statistics.rs[tag=describe,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Statistics.swift[tag=describe,indent=0]
+----
+====
+
+[[statistics-value-counts]]
+=== Value counts
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=value-counts,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Statistics.scala[tag=value-counts,indent=0]
+----
+
+.JavaScript
+[source,javascript]
+----
+include::{javascript}/statistics.test.mjs[tag=value-counts,indent=0]
+----
+
+.TypeScript
+[source,typescript]
+----
+include::{typescript}/statistics.test.ts[tag=value-counts,indent=0]
+----
+
+.Python
+[source,python]
+----
+include::{python}/statistics.py[tag=value-counts,indent=0]
+----
+
+.R
+[source,r]
+----
+include::{r}/statistics.R[tag=value-counts,indent=0]
+----
+
+.C#
+[source,csharp]
+----
+include::{csharp}/Statistics.cs[tag=value-counts,indent=0]
+----
+
+.Dart
+[source,dart]
+----
+include::{dart}/statistics_test.dart[tag=value-counts,indent=0]
+----
+
+.Elixir
+[source,elixir]
+----
+include::{elixir}/statistics_test.exs[tag=value-counts,indent=0]
+----
+
+.Rust
+[source,rust]
+----
+include::{rust}/statistics.rs[tag=value-counts,indent=0]
+----
+
+.Swift
+[source,swift]
+----
+include::{swift}/Statistics.swift[tag=value-counts,indent=0]
+----
+====
+
+[[statistics-correlation]]
+=== Correlation
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=corr,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Statistics.scala[tag=corr,indent=0]
+----
+====
+
+[[statistics-shape-spread-and-frequency]]
+=== Shape, spread and frequency
+
+`+skew+` and `+kurtosis+` (excess, by default, as Polars), `+cov+` of two columns (or the matrix of several), `+mode+` (every
+most frequent value), `+entropy+`, `+product+` and `+nUnique+`. `+quantile+` and `+percentile+` take an `+Interpolation+`:
+`+LINEAR+` (the default), `+LOWER+`, `+HIGHER+`, `+NEAREST+` or `+MIDPOINT+`, as Polars; the values are selected, not sorted.
+`+corr+` computes Pearson's correlation, or Spearman's with `+method = CorrelationMethod.SPEARMAN+`.
+
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=more-statistics,indent=0]
+----
+
+[[statistics-ranks]]
+=== Ranks
+
+`+rank+` adds the rank of each row's value, from the smallest (from the largest with `+descending = true+`);
+`+method+` chooses how ties are ranked: `+AVERAGE+` (the default, a `+Double+`), `+MIN+`, `+MAX+`, `+DENSE+` or `+ORDINAL+`, as
+Polars' and pandas' methods.
+
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=rank-methods,indent=0]
+----
+
+[[statistics-cumulative-statistics]]
+=== Cumulative statistics
+
+`+cumSum+`, `+cumMax+`, `+cumMin+`, `+cumProd+` and `+cumCount+` add the running statistic of a column, in the order of the
+rows (from the last with `+reverse = true+`); `+pctChange+` the change from the row `+periods+` before, as a fraction.
+Columns of `+Int+` or `+Long+` stay integers. Each is also a function of a <<grouping,`+groupBy+`>> and of
+<<grouping-window-functions,`+over+`>>, within each group.
+
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=cumulative,indent=0]
+----
+
+[[statistics-bins-and-bounds]]
+=== Bins and bounds
+
+`+cut+` puts each number in a bin between `+breaks+`, `+qcut+` between the quantiles of the column (`+bins = 4+` for
+quartiles); both give a column of the labels of the bins, given or written as Polars writes them (`+"(-inf, 2]"+`).
+`+clip+` bounds the numbers by a `+lower+` and an `+upper+` value (either can be left out).
+
+[source,kotlin]
+----
+include::{kotlin}/Statistics.kt[tag=cut-clip,indent=0]
+----
+
+Per group, the same statistics are aggregations of <<grouping,`+groupBy+`>>; across the columns of a row they
+are `+rowSum+`, `+rowMean+` and the like (see <<computed-columns-statistics-of-a-row,Computed columns>>).
+
+[[olap-cube]]
+== OLAP cube
+
+
+`+aggregate+` makes a cube of a frame: aggregations (sum, count, mean, min, max, variance, standard deviation,
+median, quartiles, distinct counts…) computed for any group of its rows, along a path of columns. Each level of
+the cube, a _cuboid_, is computed once and cached; moving between levels, as a tree map or a pivot table does
+when its user drills, reads from the cache. The cube follows its frame: an edit clears what it changed.
+
+[source,kotlin]
+----
+include::{kotlin}/OlapCube.kt[tag=cube,indent=0]
+----
+
+Each row of a level is a `+Group+`, whose `+path+` holds the values of the columns drilled into.
+
+[[olap-cube-slice-dice-order]]
+=== Slice, dice, order
+
+[source,kotlin]
+----
+include::{kotlin}/OlapCube.kt[tag=slice-dice,indent=0]
+----
+
+[[olap-cube-pivot]]
+=== Pivot
+
+[source,kotlin]
+----
+include::{kotlin}/OlapCube.kt[tag=cube-pivot,indent=0]
+----
+
+[[olap-cube-naming-the-aggregations]]
+=== Naming the aggregations
+
+[source,kotlin]
+----
+include::{kotlin}/OlapCube.kt[tag=cube-named,indent=0]
+----
+
+[[olap-cube-a-cube-that-follows-its-table]]
+=== A cube that follows its table
+
+[source,kotlin]
+----
+include::{kotlin}/OlapCube.kt[tag=cube-live,indent=0]
+----
+
+[NOTE]
+====
+The groups of a level come in the order their members first appear in the table (under the groups of the level
+above, in theirs); order them by an aggregation with `+order+`.
+====
+
+For a one-off aggregation into a plain frame, <<grouping,`+groupBy+`>> is simpler.
+
+[[crossfilter]]
+== Crossfilter subsets
+
+
+A `+SubsetDataFrame+` is a view of the rows that pass the filters of all its _dimensions_, as in crossfilter.js:
+categorical dimensions (`+filterExact+`), ordinal ones (`+filterRange+`), binning, multi-binning and distribution
+dimensions. Each dimension keeps the index of its column, so that setting a filter only updates the rows it
+changes. Linked charts are built this way: each chart is a dimension, filtered by its user, and shows the rows the
+other charts select.
+
+[source,kotlin]
+----
+include::{kotlin}/Crossfilter.kt[tag=dimensions,indent=0]
+----
+
+[[crossfilter-groups]]
+=== Groups
+
+The group of a dimension counts (or sums, with a `+Reducer+`) the rows of each of its bins that pass the filters of
+the other dimensions, and is kept up to date as they change.
+
+[source,kotlin]
+----
+include::{kotlin}/Crossfilter.kt[tag=groups,indent=0]
+----
+
+[[networks]]
+== Networks and graphs
+
+
+A _network_ is data: a table of nodes, a table of the links between them, and the attributes of both. A _graph_ is its
+structure: who is linked to whom. MOLAP has both, `+org.molap.network+` and `+org.molap.graph+`, and the second is a
+view of the first: `+network.graph+` computes nothing until it is asked, keeps the links of each node and what takes long, and follows the tables.
+
+NOTE: Networks and graphs are new in MOLAP 2027.1.0. They are experimental: names may still change,
+so that Kotlin asks for `+@OptIn(ExperimentalGraphApi::class)+`.
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=data,indent=0]
+----
+
+The nodes are told by their key, here `+iata+`, and the links hold the keys of the nodes at their ends. A number is the
+same key whatever its class: 2 as an `+Int+`, a `+Long+` or a `+Double+` (up to 2^53^, beyond which a `+Double+` no longer
+holds every whole number). For links without a direction, give `+directed = false+`. For links without a table of nodes,
+`+networkOfLinks+` takes as nodes those that occur.
+
+[[networks-measures]]
+=== Measures as columns
+
+`+nodes { }+` puts what it computes beside the attributes of the nodes, so that the result is grouped, sorted, filtered
+and joined like any other frame. It is a view: an edited link changes it.
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=measures,indent=0]
+----
+
+A link from a node to itself is in the tables but in no measure; several links between two nodes count as many times. A
+link with an empty cell at one of its ends counts as no link, though the node at its other end must be in the table. A weight is a number from 0, and a link without one adds
+nothing.
+
+[[networks-integrity]]
+=== The tables fit together
+
+Each node has a key of its own, and each link has its nodes in the table, or the network is refused with the keys in
+question. `+missing+` asks for something else.
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=integrity,indent=0]
+----
+
+The tables can be edited afterwards. An edit that breaks the network is not refused, as the table does not know of it:
+reading what depends on it throws the same `+IntegrityException+` until it is repaired, and `+network.check()+` tells.
+
+[[networks-filters]]
+=== Part of a network
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=filters,indent=0]
+----
+
+The parts are networks too, and views: they follow the whole.
+
+[[networks-groups]]
+=== Links between groups of nodes
+
+`+groupNodes+` collapses the nodes that have the same value in a column, and adds up the links between them with the
+aggregations of <<grouping,`+groupBy+`>>. Nodes without a value are a group of their own.
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=groups,indent=0]
+----
+
+[[networks-paths]]
+=== Ways and distances
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=routes,indent=0]
+----
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=paths,indent=0]
+----
+
+A `+length+` is a distance: the smaller, the nearer. It is not the `+weight+` of the network, which is a strength, and so has
+to be given. Without one each link counts 1. A link with an empty length is no way through. Where there is no way, the result of
+`+shortestPath+` has no rows, and the distance is null.
+
+[[networks-importance]]
+=== What matters, and what belongs together
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=importance,indent=0]
+----
+
+* `+pageRank+` follows the links in their direction, by the `+weight+` of the network if it has one. With `+from+`, it is seen
+from the nodes given.
+* `+betweenness+` and `+closeness+` need the shortest ways between all nodes, whose time grows with the nodes times the links:
+for 10,000 nodes and 100,000 links about a second on 18 processors and some 20 seconds in the browser, which has one thread,
+and some 200 times as long for ten times as many of both. With lengths it is three to four times as long. The result is the same to the last digit
+everywhere. For large networks, `+samples+` takes the ways from that many nodes only. They take no length of 0.
+* `+cores+`, `+triangles+` and `+clustering+` ask who is linked to whom, whatever the direction, and however many times.
+* `+communities+` finds groups of nodes with more links among themselves than chance would give, by the Leiden method. Each group
+is in one piece. The same network gives the same groups, but one with a few more links can give others. A `+resolution+` of more than
+1 gives more and smaller groups, one of less than 1 fewer and larger ones. `+louvain+` is the older method: quicker, but its groups
+are less good as a rule, and can be in several pieces.
+* `+strongComponents+` are the nodes that all reach one another along the links.
+
+The numbers of the groups say nothing in themselves: they follow the order of the nodes. The table of measures is computed when it
+is first read, and again after an edit of the nodes or of the links. What takes longest, the shortest ways between all nodes and the
+communities, is kept while neither the ends of the links nor the numbers it was computed from change, for the last 16 such
+results.
+
+[[networks-orders]]
+=== What comes first, and what takes longest
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=orders,indent=0]
+----
+
+`+longestWay+` gives the end of every node, `+criticalPath+` the way that ends last. Links that go round in a circle have no
+order: reading the result throws an `+IntegrityException+` with the keys of the circle.
+
+[[networks-files]]
+=== Files of other tools
+
+The module `+molap-graphfiles+` (`+org.molap.graphfiles+`) reads and writes the files that network tools exchange.
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=files,indent=0]
+----
+
+[cols="<1,<2,<3",options="header"]
+|===
+| Format | Read by | What it keeps
+
+| GraphML | yEd, Gephi, NetworkX, igraph | All columns with their types. Gephi takes the weight from a column called `+weight+`
+| GEXF | Gephi, NetworkX | All columns with their types, the weight, a `+Label+`, and the position in `+X+` and `+Y+`
+| GML | igraph, NetworkX, Gephi, yEd | All columns, their names in letters, digits and underscores; true and false as 1 and 0
+| Pajek | Pajek, Gephi, NetworkX, igraph | The keys as names, and the weight; no other column
+|===
+
+For Gephi take GEXF, for igraph GraphML: they do not read back the accents of a GML file, which has to write them as codes.
+
+The nodes read have a column `+Id+`, the links `+Source+` and `+Target+`. The keys are texts in GraphML and GEXF, and numbers in Pajek and most
+GML files, with the names in `+Label+`. If only some links have a direction, a column `+Directed+` says which, and
+`+network()+` has the others both ways. Empty cells, NaN and infinite numbers are left out when writing; as a weight
+they are 0 in Pajek and GEXF, where a link without one has 1. The nodes of groups
+become nodes like the others; colours, sizes and times are not read.
+
+[[networks-graph]]
+=== The graph
+
+A graph speaks of numbers rather than of keys and rows, which is what an algorithm of your own needs: the nodes from 0, by
+their rows in the table of nodes, and the links by theirs. The number of a link is the position of its row in
+`+network.links+`, not the key of the row, which a filter keeps: read a whole column and take its value there.
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=graph,indent=0]
+----
+
+After a change of the ends of the links, the next question computes again what it needs. A change of another column costs
+nothing where the table tells which column changed, as a table that is edited does; a filtered or renamed one does not, nor
+does a network completed with `+MissingNodes.ADD+` or `+DROP+`, which compute again after any change.
+
+`+graph.snapshot()+` gives the graph as it is now, for several questions about one state. Of an
+`+AppendableDataFrame+` that another thread fills, take it within the lock of the table, `+table.locked { graph.snapshot() }+`,
+then use it freely. Tables edited in place have no lock: change and read them on one thread.
+
+A frame of links alone has a graph too, its nodes numbered as they first occur, those of the first column before those of
+the second:
+
+[source,kotlin]
+----
+include::{kotlin}/Networks.kt[tag=links-alone,indent=0]
+----
+
+[[hierarchies]]
+== Hierarchies
+
+
+Employees and their managers, folders, accounts: a table whose rows are below one another, each with the key of the row above
+it. `+hierarchy+` reads it so, and gives each row the totals of everything below it, at any depth.
+
+NOTE: Hierarchies are new in MOLAP 2027.1.0 and experimental, as <<networks,networks>> are: names may still change, so that
+Kotlin asks for `+@OptIn(ExperimentalGraphApi::class)+`.
+
+[source,kotlin]
+----
+include::{kotlin}/Hierarchies.kt[tag=data,indent=0]
+----
+
+A row without a parent (an empty cell, or its own key) is at the top; there can be several.
+
+[[hierarchies-roll-up]]
+=== Totals of everything below
+
+`+rollUp+` takes the aggregations of <<grouping,`+groupBy+`>>, and adds a column for each to those of the table. The rows of a
+group are the row itself and all below it, or with `+below = true+` only those below.
+
+[source,kotlin]
+----
+include::{kotlin}/Hierarchies.kt[tag=roll-up,indent=0]
+----
+
+The result is a view: an edited salary, or a changed manager, changes it. The columns of the table are all kept, so each
+aggregation needs an `+into+` that is no column yet. Where nobody is below, a mean is `+NaN+`, a sum or a count 0, and most others
+null, as those of no rows in `+groupBy+`.
+
+Sums, counts, means, smallest and largest, first and last values are added up from the bottom in one pass. The other
+aggregations (distinct values, medians, functions of your own) repeat each row for every one above it. In a hierarchy that is
+very deep these can be too many: above 50 million, or the `+limit+` that you give, reading the result throws an
+`+IllegalArgumentException+` that says how many there would be.
+
+[[hierarchies-places]]
+=== Where each row is
+
+[source,kotlin]
+----
+include::{kotlin}/Hierarchies.kt[tag=places,indent=0]
+----
+
+`+path+` and `+root+` give the keys, or the values of another column: `+path(into = "path", column = "name")+`. Paths of more
+than a billion characters together are refused.
+
+[[hierarchies-integrity]]
+=== Rows that do not fit
+
+Each row must have a key of its own, each parent must be a row, and no row may be below itself, or the hierarchy is refused with
+the keys in question. `+missing+` asks for something else where a parent is missing.
+
+[source,kotlin]
+----
+include::{kotlin}/Hierarchies.kt[tag=integrity,indent=0]
+----
+
+As with networks, a later edit that breaks the hierarchy is told when something of it is read, until it is repaired.
+
+[[hierarchies-parts]]
+=== Several parents: lists of parts, shareholdings
+
+A screw is a part of the wheel and of the frame, and a company can have several owners. Then the links have a table of their own,
+from the whole to its parts, and the two tables are a <<networks,network>>. `+quantities+` says how much of everything there is in
+one of its nodes, and `+rollUp+` with a `+quantity+` multiplies what it adds up in the same way.
+
+[source,kotlin]
+----
+include::{kotlin}/Hierarchies.kt[tag=parts,indent=0]
+----
+
+The quantities are multiplied along each way down and added up over the ways: two wheels of four screws and a frame of ten are
+eighteen screws. A link without a quantity counts as 0. Only sums take quantities. Without one, `+rollUp+` on a network counts each
+node below once, however many ways lead to it, also where the network has a `+weight+`: `+quantities+` takes that by itself, `+rollUp+`
+does not.
+
+The links may not go round in a circle: with companies that hold shares of each other, reading the result throws an
+`+IntegrityException+` that names the circle. A link from a node to itself is left out.
+
+[[spatial]]
+== Spatial
+
+
+A column can hold KTS geometries (points, lines, polygons and their collections), read from GeoJSON, Shapefiles,
+GeoParquet, PostGIS, WKT or WKB. The spatial operations are those of GeoPandas, with the same results (checked
+against GeoPandas 1.2 by MOLAP's tests), as views. They run in pure Kotlin, so also in the browser, and on the JVM
+compute their rows in parallel.
+
+[source,kotlin]
+----
+include::{kotlin}/Spatial.kt[tag=data,indent=0]
+----
+
+[[spatial-spatial-joins]]
+=== Spatial joins
+
+`+sjoin+` pairs the rows whose geometries relate: `+INTERSECTS+`, `+CONTAINS+`, `+WITHIN+`, `+COVERS+`, `+COVERED_BY+`,
+`+TOUCHES+`, `+CROSSES+`, `+OVERLAPS+`, or `+DWITHIN+` a distance; inner, left, right or full.
+
+[source,kotlin]
+----
+include::{kotlin}/Spatial.kt[tag=sjoin,indent=0]
+----
+
+`+sjoinNearest+` pairs each row with the nearest rows of the other, optionally within a distance, and can add the
+distance as a column.
+
+[source,kotlin]
+----
+include::{kotlin}/Spatial.kt[tag=sjoin-nearest,indent=0]
+----
+
+[[spatial-coordinate-systems]]
+=== Coordinate systems
+
+`+toCrs+` reprojects a column of geometries between coordinate systems, as GeoPandas' `+to_crs+`: the systems of a
+built-in table (WGS 84 and ETRS89 with their UTM zones, Web and World Mercator, LV95 and LV03, British National
+Grid, Lambert-93, LAEA Europe, RD New, Gauss-Krüger, Conus Albers) given by EPSG code, or any system given as a
+well-known text with a supported projection (transverse Mercator, Lambert conformal conic, Mercator, Albers, LAEA,
+oblique stereographic, Swiss oblique Mercator), with datum shifts, grids of shifts (NTv2, GeoTIFF) and geoids,
+within 2 mm of PROJ.
+
+[source,kotlin]
+----
+include::{kotlin}/Spatial.kt[tag=to-crs,indent=0]
+----
+
+[[spatial-areas-and-buffers]]
+=== Areas and buffers
+
+`+area+` computes geodesic areas on the ellipsoid (or planar ones); `+buffer+` grows or shrinks geometries, in the units
+of their coordinates.
+
+[source,kotlin]
+----
+include::{kotlin}/Spatial.kt[tag=area-buffer,indent=0]
+----
+
+[[spatial-dissolve-overlay-clip]]
+=== Dissolve, overlay, clip
+
+`+dissolve+` unites the geometries of each group; `+overlay+` cuts two layers into the pieces where they overlap
+(`+INTERSECTION+`, `+UNION+`, `+IDENTITY+`, `+SYMMETRIC_DIFFERENCE+`, `+DIFFERENCE+`); `+clip+` cuts a layer to a mask.
+
+[source,kotlin]
+----
+include::{kotlin}/Spatial.kt[tag=dissolve-overlay,indent=0]
+----
+
+GeoJSON is read by `+molap-geojson+`, Shapefiles by `+molap-shapefile+`; GeoParquet by `+molap+` itself (see
+<<reading-writing-geoparquet,Reading and writing>>).
+
+[[rasters]]
+== Rasters
+
+
+`+molap-raster+` reads gridded data (a terrain model, a satellite image, the output of a climate model) and relates it to
+the rows of data frames: the mean temperature within each polygon, the elevation at each point. It is pure Kotlin,
+without GDAL, so it runs in the browser too, and its results are checked by its tests against those of exactextract,
+xarray and rasterio.
+
+The functions that read a raster suspend, since in a browser the bytes come over the network: they are called from a
+coroutine, or within `+runBlocking+` on the JVM.
+
+[[rasters-opening-a-dataset]]
+=== Opening a dataset
+
+A file holds an `+ArrayDataset+`: variables over named dimensions, as xarray reads one, with the coordinates of the
+dimensions. Opening it reads its description, not its values. A `+Raster+` is one of its variables seen on its grid, of
+latitudes and longitudes or of projected coordinates; the dimensions beside the grid (times, levels, bands) are its
+`+others+`, given by index when it is read.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=open,indent=0]
+----
+
+`+Raster.of+` answers null for a variable that is not on such a grid. The other formats are opened the same way:
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=formats,indent=0]
+----
+
+[cols="<1,<2,<2",options="header"]
+|===
+| Format | From | Platforms
+
+| Zarr 2 and 3 | a folder, a zip, an address (HTTP, S3, Google Cloud Storage) | all (folders on the JVM and, dropped on a page, in Wasm)
+| GeoTIFF, Cloud Optimized GeoTIFF | a file, an address | all
+| NetCDF 3 and 4 | a file, an address | JVM
+|===
+
+A dataset keeps its file open until it is closed with `+close()+`.
+
+[[rasters-cells-as-rows]]
+=== Cells as rows
+
+`+toDataFrame+` makes a column store of a selection, a row per cell, for everything this guide does with frames. An
+`+ArraySlice+` selects the indices of a dimension; those not named are taken whole.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=table,indent=0]
+----
+
+[[rasters-reading-values]]
+=== Reading values
+
+A raster can be larger than the memory: each function below reads the part it needs. `+slice+` gives the grid at one
+index of each other dimension, `+aggregate+` the same in blocks of cells, `+sliceIn+` the part under a box of longitudes
+and latitudes, at a resolution fit for a map. Cells without a value are NaN.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=read,indent=0]
+----
+
+[[rasters-map-algebra]]
+=== Map algebra
+
+`+combine+` derives a raster from others, cell by cell, by an expression (see <<expressions,Expressions>>) or by a
+function. The result is a raster like any other, computed when it is read, for the cells that are read. An input on
+another grid is taken onto that of the first. `+classify+` replaces values by the class of their interval.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=algebra,indent=0]
+----
+
+[[rasters-zonal-statistics]]
+=== Statistics within polygons
+
+The examples that follow use these places:
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=places,indent=0]
+----
+
+`+zonal+` computes the count, area, sum, mean, minimum, maximum and standard deviation of the cells within each polygon.
+A cell on the edge counts for the share of it the polygon covers, as in exactextract, and on a grid of latitudes and
+longitudes the mean also weighs the cells by their area. Along a line, it takes the cells the line crosses.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=zonal,indent=0]
+----
+
+[[rasters-values-at-points]]
+=== Values at points
+
+`+valuesAt+` samples the raster at points, NaN outside its grid.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=points,indent=0]
+----
+
+Polygons and points in another coordinate system than longitudes and latitudes are given with theirs, as `+crs+`.
+
+[[rasters-series-over-time]]
+=== Series over time
+
+`+zonalOver+` and `+valuesAtOver+` do the same at every step of a dimension, finding the cells of each place only once.
+`+seriesTable+` makes a frame of the result, a row per place and step, ready for the operations of
+<<time-series,Time series>>.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=series,indent=0]
+----
+
+[[rasters-changing-grids]]
+=== Changing grids
+
+`+resample+` takes a raster onto another grid, in another coordinate system if need be: `+NEAREST+`, `+BILINEAR+`, or
+`+AVERAGE+` towards a coarser one. `+rasterize+` goes the other way, from geometries to cells: the count, sum, mean,
+minimum or maximum of the points, lines or polygons in each cell. A polygon goes into the cells whose center
+it holds (`+CENTERS+`), those it touches (`+TOUCHED+`), or those it covers, each by its share (`+COVERAGE+`).
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=grids,indent=0]
+----
+
+[[typed-schemas]]
+== Typed schemas
+
+
+An interface annotated `+@ColumnSchema+` describes the columns of a frame: their names (`+@ColumnName+` where it is not
+the property's), their classes, and whether they may be null. The processor of `+molap-ksp+`, a KSP plug-in, generates
+for each such interface an object `+<Interface>Schema+` with a typed key per property, and functions that read the rows
+as instances of the interface.
+
+.build.gradle.kts
+[source,kotlin,subs="attributes+"]
+----
+plugins {
+    id("com.google.devtools.ksp") version "2.3.15"
+}
+
+dependencies {
+    implementation("org.molap:molap:{molap-version}")
+    ksp("org.molap:molap-ksp:{molap-version}")
+}
+----
+
+[source,kotlin]
+----
+include::{kotlin}/TypedSchemas.kt[tag=schema,indent=0]
+----
+
+[[typed-schemas-checking-a-frame]]
+=== Checking a frame
+
+`+cast+` checks that a frame has the columns of the schema, of their classes, without nulls where they may not be,
+and gives a frame whose reads through the schema's keys are typed.
+
+[source,kotlin]
+----
+include::{kotlin}/TypedSchemas.kt[tag=cast,indent=0]
+----
+
+[[typed-schemas-rows-as-objects]]
+=== Rows as objects
+
+[source,kotlin]
+----
+include::{kotlin}/TypedSchemas.kt[tag=to-list,indent=0]
+----
+
+[[typed-schemas-converting-to-a-schema]]
+=== Converting to a schema
+
+`+convertTo+` converts the columns to the classes of the schema (numbers given as text, `+Long+` to `+Int+`) and adds the
+nullable columns that are missing.
+
+[source,kotlin]
+----
+include::{kotlin}/TypedSchemas.kt[tag=convert-to,indent=0]
+----
+
+`+schema()+` gives the schema of any frame; schemas can also be written by hand with `+dataSchemaOf+`.
+
+[source,kotlin]
+----
+include::{kotlin}/TypedSchemas.kt[tag=schema-mismatch,indent=0]
+----
+
+[[notebooks]]
+== Notebooks
+
+
+`+molap-jupyter+` integrates MOLAP with the Kotlin kernel of Jupyter and with Kotlin Notebook (IntelliJ IDEA): once it
+is on the notebook's classpath, MOLAP's packages (`+org.molap.dataframe+`, `+org.molap.csv+`, `+org.molap.json+`) are
+imported and a cell whose value is a frame shows it as an HTML table.
+
+.A notebook cell
+[source,kotlin,subs="attributes+"]
+----
+@file:DependsOn("org.molap:molap-jupyter:{molap-version}")
+----
+
+The table is that of `+toHtml+`, which any application can use as well:
+
+[source,kotlin]
+----
+include::{kotlin}/Notebooks.kt[tag=to-html,indent=0]
+----
+
+[[performance]]
+== Performance tips
+
+
+MOLAP's operations are fast on column stores and on the views made of them: they read whole arrays, sort numbers
+with a radix sort and strings by dictionary codes, group by codes in open-addressing maps. A few habits keep code on
+that path.
+
+[[performance-hold-data-in-column-stores]]
+=== Hold data in column stores
+
+The readers make column stores. A frame made another way (a list of objects, a database query, a long chain of
+views) can be copied into one with `+toColumnStore()+` when it is read many times.
+
+[source,kotlin]
+----
+include::{kotlin}/Performance.kt[tag=column-store,indent=0]
+----
+
+[[performance-prefer-whole-column-operations-to-row-lambdas]]
+=== Prefer whole-column operations to row lambdas
+
+A row lambda creates a row object per row and boxes the values it reads; an operation on a column reads its array.
+On a million rows, `+filterDouble+` and `+addComputed+` are several times faster than `+filter { }+` and `+add { }+`.
+
+[source,kotlin]
+----
+include::{kotlin}/Performance.kt[tag=whole-columns,indent=0]
+----
+
+[[performance-read-numbers-unboxed]]
+=== Read numbers unboxed
+
+[source,kotlin]
+----
+include::{kotlin}/Performance.kt[tag=unboxed,indent=0]
+----
+
+[[performance-cache-views-read-often]]
+=== Cache views read often
+
+Views are computed again after each change of their source, and some (group-bys, joins, computed columns) keep their
+result until then. `+cache()+` keeps the values of any view.
+
+[source,kotlin]
+----
+include::{kotlin}/Performance.kt[tag=cache,indent=0]
+----
+
+[[performance-work-in-parallel]]
+=== Work in parallel
+
+On the JVM, CSV columns are converted, spatial rows computed and geometries reprojected in parallel. Your own
+independent work can use `+mapInParallel+`, which runs one item after the other in JS and Wasm.
+
+[source,kotlin]
+----
+include::{kotlin}/Performance.kt[tag=parallel,indent=0]
+----
+
+[[performance-edits]]
+=== Edits
+
+A `+MutableColumnStoreDataFrame+` copies a column the first time one of its cells is set; the views built on it compute
+again only when read. Editing a cell, then reading a filter, a group-by and a sort that depend on it, takes 30 ms on
+a million rows, 12 times less than Kotlin DataFrame, which rebuilds them.

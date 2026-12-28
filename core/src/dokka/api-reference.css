@@ -1,0 +1,7 @@
+/* The API reference of MOLAP (Dokka's HTML, at /documentation/api/ of its website): the accent of the website
+ * (www-core Accent, as sRGB) instead of Dokka's blue. The logo is the icon of the website (logo-icon.svg). */
+:root {
+    --color-key-blue: #008672;
+    --color-key-blue-hover: #169b86;
+    --color-key-blue-50: rgba(0,134,114, .5);
+}

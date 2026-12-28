@@ -1,0 +1,129 @@
+#!/bin/sh
+# Finds MOLAP's C library (libmolap) and its header molap.h, and writes src/Makevars (src/Makevars.win when run by
+# configure.win as "./configure win"). Looked for in this order:
+#   1. MOLAP_LIB and MOLAP_INCLUDE, if set: the path of the library (libmolap.a, or a shared libmolap.dylib / .so /
+#      .dll) and the folder of molap.h (default: the include folder beside the library's lib folder);
+#   2. pkg-config, if it knows a package molap;
+#   3. the library built in the repository of MOLAP, when the package is installed from there
+#      (api/build/bin/<target>/releaseStatic/libmolap.a, else releaseShared):
+#        ./gradlew :molap-api:linkReleaseStaticMacosArm64 -PnativeEnabled=true
+#   4. the static library of this platform listed in tools/libmolap.sha256, downloaded (tools/libmolap.R) from
+#      https://www.molap.org/installers/libmolap/<version>/ or MOLAP_DOWNLOAD_URL, and checked against its SHA-256.
+# A static library is linked into the package; a shared one is found at run time through an rpath to its folder.
+# MOLAP_LIBS replaces the system libraries the static library is linked with.
+
+win=no
+[ "$1" = "win" ] && win=yes
+here=$(pwd)
+repository="$here/../../api"
+
+# The platform, as the archives of tools/libmolap.sha256 name it, and the Kotlin/Native target of the repository
+os=$(uname -s 2>/dev/null)
+arch=$(uname -m 2>/dev/null)
+if [ "$win" = yes ]; then
+  os=Windows
+fi
+case "$os" in
+  Darwin) platform="darwin-$arch"; target=macosArm64; shared=dylib
+    [ "$arch" = arm64 ] || target=macosX64
+    system_libs="-lc++ -lobjc -framework Foundation" ;;
+  Linux)
+    case "$arch" in
+      x86_64|amd64) platform=linux-x86_64; target=linuxX64 ;;
+      aarch64|arm64) platform=linux-aarch64; target=linuxArm64 ;;
+      *) platform="linux-$arch"; target=none ;;
+    esac
+    shared=so
+    system_libs="-lstdc++ -ldl -lm -lpthread -Wl,--defsym,__cxa_demangle=Konan_cxa_demangle" ;;
+  Windows|MINGW*|MSYS*) platform=windows-x86_64; target=mingwX64; shared=dll
+    system_libs="-lstdc++ -lbcrypt -lwinpthread" ;;
+  *) platform="$os-$arch"; target=none; shared=so; system_libs="" ;;
+esac
+[ -n "$MOLAP_LIBS" ] && system_libs="$MOLAP_LIBS"
+
+lib=""
+include=""
+how=""
+cflags=""
+libs=""
+
+# 1. MOLAP_LIB and MOLAP_INCLUDE
+if [ -n "$MOLAP_LIB" ]; then
+  if [ ! -f "$MOLAP_LIB" ]; then
+    echo "configure: MOLAP_LIB is $MOLAP_LIB, which is not a file" >&2
+    exit 1
+  fi
+  lib="$MOLAP_LIB"
+  include="${MOLAP_INCLUDE:-$(dirname "$MOLAP_LIB")/../include}"
+  how="MOLAP_LIB"
+fi
+
+# 2. pkg-config
+if [ -z "$lib" ] && [ -z "$MOLAP_INCLUDE" ] && command -v pkg-config >/dev/null 2>&1 && pkg-config --exists molap 2>/dev/null; then
+  cflags=$(pkg-config --cflags molap)
+  libs=$(pkg-config --libs --static molap)
+  how="pkg-config"
+fi
+
+# 3. the repository
+if [ -z "$lib" ] && [ -z "$how" ] && [ "$target" != none ]; then
+  for candidate in "$repository/build/bin/$target/releaseStatic/libmolap.a" \
+                   "$repository/build/bin/$target/releaseShared/libmolap.$shared"; do
+    if [ -f "$candidate" ] && [ -f "$repository/include/molap.h" ]; then
+      lib="$candidate"
+      include="${MOLAP_INCLUDE:-$repository/include}"
+      how="the repository"
+      break
+    fi
+  done
+fi
+
+# 4. the download
+if [ -z "$lib" ] && [ -z "$how" ]; then
+  if [ "$win" = yes ]; then
+    rscript="${R_HOME}/bin${R_ARCH_BIN}/Rscript.exe"
+  else
+    rscript="${R_HOME}/bin/Rscript"
+  fi
+  if "$rscript" tools/libmolap.R "$platform" "$here/libmolap"; then
+    lib="$here/libmolap/lib/libmolap.a"
+    include="$here/libmolap/include"
+    how="download"
+  else
+    cat >&2 <<EOF
+configure: no libmolap for $platform.
+  The package needs MOLAP's C library, libmolap. Either
+  - give its path: MOLAP_LIB=/path/to/libmolap.a (and MOLAP_INCLUDE=/folder/of/molap.h) R CMD INSTALL molap_<version>.tar.gz
+  - or build it in the repository of MOLAP: ./gradlew :molap-api:linkReleaseStaticMacosArm64 -PnativeEnabled=true
+    (linkReleaseStaticLinuxX64, linkReleaseStaticLinuxArm64, linkReleaseStaticMingwX64 on the other platforms)
+  - or let configure download it (https://www.molap.org/installers/libmolap/, or MOLAP_DOWNLOAD_URL).
+EOF
+    exit 1
+  fi
+fi
+
+# The flags
+if [ -n "$lib" ]; then
+  if [ ! -f "$include/molap.h" ]; then
+    echo "configure: molap.h not found in $include (set MOLAP_INCLUDE)" >&2
+    exit 1
+  fi
+  include=$(cd "$include" && pwd)
+  lib_dir=$(cd "$(dirname "$lib")" && pwd)
+  lib_file=$(basename "$lib")
+  cflags="-I\"$include\""
+  case "$lib_file" in
+    *.a) libs="\"$lib_dir/$lib_file\" $system_libs" ;;
+    *)
+      lib_name=$(echo "$lib_file" | sed -e 's/^lib//' -e 's/\.[^.]*$//')
+      libs="-L\"$lib_dir\" -l$lib_name"
+      [ "$win" = yes ] || libs="$libs -Wl,-rpath,\"$lib_dir\"" ;;
+  esac
+  echo "configure: libmolap from $how: $lib_dir/$lib_file, molap.h in $include"
+else
+  echo "configure: libmolap from $how: $cflags $libs"
+fi
+
+makevars=src/Makevars
+[ "$win" = yes ] && makevars=src/Makevars.win
+sed -e "s|@MOLAP_CFLAGS@|$cflags|" -e "s|@MOLAP_LIBS@|$libs|" src/Makevars.in > "$makevars"

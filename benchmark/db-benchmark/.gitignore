@@ -1,0 +1,5 @@
+# the build of the MOLAP solution, the Python environment of the others
+jvm/build/
+jvm/.gradle/
+.venv/
+__pycache__/

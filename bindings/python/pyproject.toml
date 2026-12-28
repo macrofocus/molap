@@ -1,0 +1,43 @@
+# The Python package of MOLAP. ./gradlew :molap-python:platformWheels -PnativeEnabled=true builds the pure wheel and the
+# source distribution here (without libmolap: they find it through MOLAP_LIB, the repository or the system), then a
+# wheel per platform with its libmolap inside (tools/platform_wheels.py), all into build/dist.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "molap"
+version = "2027.0.0"
+description = "MOLAP data frames for Python, through MOLAP's C library (libmolap)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES-LIBRARIES.txt"]
+authors = [{ name = "Macrofocus GmbH" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+numpy = ["numpy"]
+pandas = ["pandas", "numpy"]
+polars = ["polars", "numpy"]
+test = ["pytest", "numpy", "pandas", "polars"]
+
+[project.urls]
+Homepage = "https://www.molap.org"
+Documentation = "https://www.molap.org/documentation/"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+molap = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

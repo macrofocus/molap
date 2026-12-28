@@ -1,0 +1,8 @@
+{
+  "name": "molap-benchmark-duckdb-wasm",
+  "private": true,
+  "type": "module",
+  "description": "DuckDB-Wasm on the common benchmark of every language, against MOLAP on Kotlin/Wasm (../)",
+  "scripts": { "bench": "node --max-old-space-size=8192 --expose-gc bench.mjs" },
+  "dependencies": { "@duckdb/duckdb-wasm": "1.33.1-dev57.0" }
+}

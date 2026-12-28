@@ -1,0 +1,62 @@
+# MOLAP
+
+> MOLAP by Macrofocus is a data frame library for Kotlin Multiplatform: the same frames and operations on the JVM (Kotlin, Java, Scala), in the browser and on Node.js (Kotlin/JS) and in WebAssembly (Kotlin/Wasm). Operations return live views, which follow their source as it changes. It has filters, sorts, group-bys, joins, reshaping, window functions, time series, an expression language, SQL, an OLAP cube, crossfilter subsets, spatial operations and rasters, and reads CSV, JSON, Excel, Parquet, GeoParquet, Arrow, GeoJSON, Shapefiles, GeoTIFF, Zarr, NetCDF and databases.
+
+The current version is {molap-version}. Pick the route by the language of the application:
+
+- Kotlin (JVM, JS, Wasm or native): `implementation("org.molap:molap:{molap-version}")`, from Maven Central. Add `org.molap:molap-csv` to read CSV. The operations are extension functions: `import org.molap.dataframe.*`.
+- Java and Scala: the same jars. With Maven name the JVM artifacts, `molap-jvm` and `molap-csv-jvm`. The extension functions are static methods of classes named after their files: `GroupByKt.groupBy(sales, "region")`.
+- JavaScript and TypeScript: `npm install @macrofocus/molap`, an ES module with its type declarations.
+- Python, R, C#, Dart, Elixir, Rust and Swift: the bindings are written and documented, but not published. Do not write `pip install molap` or its like: no registry has these packages yet.
+
+MOLAP is on Maven Central (group `org.molap`; no other repository to add) and is open source under the Apache License 2.0: https://github.com/macrofocus/molap. {molap-version} is a pre-release of 2027.1.0. It is not Kotlin DataFrame (`org.jetbrains.kotlinx.dataframe`): functions of the same name can take other arguments, so follow the examples of these files.
+
+## Docs
+
+- [Everything in one file](https://www.molap.org/llms-full.txt): installation, modules, what to know before writing code, and tested examples of every family of operations, in Markdown
+- [Installation](https://www.molap.org/documentation/installation/): Gradle, Maven and sbt
+- [The modules](https://www.molap.org/documentation/modules/): what each artifact has, and on which platforms
+- [Concepts](https://www.molap.org/documentation/concepts/): row keys and column keys, live views, the column store
+- [Creating frames](https://www.molap.org/documentation/creating-frames/): from values, columns, objects and files
+- [Reading and writing](https://www.molap.org/documentation/reading-writing/): CSV, JSON, Parquet, GeoParquet, Excel, Arrow, databases
+- [Selecting and filtering](https://www.molap.org/documentation/selecting-filtering/): columns, rows, predicates, duplicates, the largest rows
+- [Expressions](https://www.molap.org/documentation/expressions/): the expression language, its operators and all its functions
+- [Computed columns](https://www.molap.org/documentation/computed-columns/): by a lambda, an expression or over whole columns; replace, update, convert
+- [Sorting](https://www.molap.org/documentation/sorting/): by columns or a comparator
+- [Grouping](https://www.molap.org/documentation/grouping/): aggregations, window functions, custom aggregations
+- [Joins](https://www.molap.org/documentation/joins/): inner, outer, semi, anti, conditional and as-of joins
+- [Reshaping](https://www.molap.org/documentation/reshaping/): pivot, gather, explode, split, transpose, concat, one-hot columns
+- [SQL](https://www.molap.org/documentation/sql/): `SELECT` over frames, what is supported and what is not
+- [Missing values](https://www.molap.org/documentation/missing-values/): nulls and NaN, dropping, filling, interpolation
+- [Time series](https://www.molap.org/documentation/time-series/): dates, shifts, rolling windows, resampling, date offsets
+- [Statistics](https://www.molap.org/documentation/statistics/): of a column, correlation, ranks, cumulative statistics, bins
+- [OLAP cube](https://www.molap.org/documentation/olap-cube/): drill down, slice, dice and pivot, with cached levels
+- [Crossfilter](https://www.molap.org/documentation/crossfilter/): linked filters over the dimensions of a frame
+- [Networks and graphs](https://www.molap.org/documentation/networks/): nodes and links that fit together, degrees, connected parts, shortest paths, PageRank, betweenness, communities, critical path, links between groups (experimental)
+- [Hierarchies](https://www.molap.org/documentation/hierarchies/): a table of parents and children, with the totals of everything below each row, levels, paths, and quantities in lists of parts (experimental)
+- [Spatial](https://www.molap.org/documentation/spatial/): spatial joins, coordinate systems, areas, buffers, overlays
+- [Rasters](https://www.molap.org/documentation/rasters/): Zarr, GeoTIFF and NetCDF, statistics within polygons, values at points
+- [Typed schemas](https://www.molap.org/documentation/typed-schemas/): interfaces that describe the columns, with KSP
+- [Notebooks](https://www.molap.org/documentation/notebooks/): Jupyter with the Kotlin kernel, and Kotlin Notebook
+- [Performance](https://www.molap.org/documentation/performance/): whole-column operations, caching, unboxed reads
+
+## Languages
+
+- [Kotlin](https://www.molap.org/documentation/kotlin/)
+- [Java](https://www.molap.org/documentation/java/): how the extension functions are called, and the class of each one
+- [Scala](https://www.molap.org/documentation/scala/)
+- [JavaScript](https://www.molap.org/documentation/javascript/) and [TypeScript](https://www.molap.org/documentation/typescript/): the npm package
+- [Python](https://www.molap.org/documentation/python/): not on PyPI yet
+- [R](https://www.molap.org/documentation/r/), [C#](https://www.molap.org/documentation/csharp/), [Dart](https://www.molap.org/documentation/dart/), [Elixir](https://www.molap.org/documentation/elixir/), [Rust](https://www.molap.org/documentation/rust/) and [Swift](https://www.molap.org/documentation/swift/): not on their registries yet
+
+## API reference
+
+- [API reference (KDoc)](https://www.molap.org/documentation/api/): every class and function of the Kotlin API
+
+## Optional
+
+- [Comparison](https://www.molap.org/comparison/): with Kotlin DataFrame, pandas, Polars and others, and when to choose them
+- [Benchmarks](https://www.molap.org/benchmarks/): the measurements and how they were made
+- [Examples](https://www.molap.org/examples/): the same tasks side by side in each language
+- [Questions](https://www.molap.org/faq/)
+- [Licence and availability](https://www.molap.org/licence/): the Apache License 2.0, what is published and where

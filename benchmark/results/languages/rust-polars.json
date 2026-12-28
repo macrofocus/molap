@@ -1,0 +1,24 @@
+{
+  "language": "Rust",
+  "library": "Polars",
+  "machine": "Apple M1 Ultra, 20 cores, macOS 27.3",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "Rust: MOLAP vs Polars",
+  "source": "molap/benchmark/languages/rust (cargo run --release)",
+  "notes": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) (release, thin LTO); MOLAP 2026.0.22 through its C library (libmolap, Kotlin/Native, macosArm64) and the molap crate; Polars 0.55.2 (crate, features lazy and csv) on its defaults, all 20 cores. Median of 5 runs after 2 warm-ups, wall clock measured in Rust, the cost of crossing into the C library included. Every result materialised (MOLAP's views with collect, Polars' lazy frames collected) and checked against MOLAP's: sizes, sums, the ids of sorted rows, the aggregates of one category. molap_cpu_ms is the CPU time of MOLAP's run (user and system over all threads): above its wall-clock time where MOLAP works on several threads: reading and writing CSV, the group-bys, the join, the distinct values and the value counts (from 131,072 rows), and the copying of its views into columns. Unique: MOLAP's distinct rows of category, then the column; Polars' unique of the column.",
+  "operations": [
+    { "name": "Read CSV", "molap_ms": 24.47, "other_ms": 44.62, "molap_cpu_ms": 399.16 },
+    { "name": "Filter", "molap_ms": 1.22, "other_ms": 2.55, "molap_cpu_ms": 8.21 },
+    { "name": "Computed column", "molap_ms": 0.78, "other_ms": 0.92, "molap_cpu_ms": 7.73 },
+    { "name": "Sort by value", "molap_ms": 4.58, "other_ms": 11.64, "molap_cpu_ms": 46.91 },
+    { "name": "Sort by category", "molap_ms": 3.76, "other_ms": 28.69, "molap_cpu_ms": 31.48 },
+    { "name": "Group by, sum", "molap_ms": 1.06, "other_ms": 7.48, "molap_cpu_ms": 6.50 },
+    { "name": "Group by, 3 aggregates", "molap_ms": 1.55, "other_ms": 7.54, "molap_cpu_ms": 12.24 },
+    { "name": "Join", "molap_ms": 2.44, "other_ms": 6.36, "molap_cpu_ms": 20.68 },
+    { "name": "Filter, group by", "molap_ms": 6.11, "other_ms": 6.86, "molap_cpu_ms": 79.84 },
+    { "name": "Unique", "molap_ms": 0.67, "other_ms": 8.08, "molap_cpu_ms": 4.23 },
+    { "name": "Value counts", "molap_ms": 1.26, "other_ms": 5.27, "molap_cpu_ms": 6.22 },
+    { "name": "Write CSV", "molap_ms": 16.70, "other_ms": 36.36, "molap_cpu_ms": 255.42 }
+  ]
+}

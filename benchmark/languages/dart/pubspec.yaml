@@ -1,0 +1,11 @@
+name: molap_benchmark
+description: The common benchmark of benchmark/languages/README.md in Dart, MOLAP against hand-written Dart collections.
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  collection: ^1.19.0
+  molap:
+    path: ../../../bindings/dart

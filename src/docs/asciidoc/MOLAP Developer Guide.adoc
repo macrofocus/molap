@@ -1,0 +1,55 @@
+= MOLAP Developer Guide
+Macrofocus GmbH
+:doctype: book
+:encoding: utf-8
+:lang: en
+:toc: left
+:toclevels: 2
+:unnumbered:
+:experimental:
+:source-highlighter: rouge
+// The version published last, that of the website (MolapSite.VERSION, which MolapSiteTest compares)
+:molap-version: 2027.0.0
+// The examples the guide includes: the folder examples of the repository, each a test that is compiled and run (the
+// website gives its own copy as samplesdir)
+ifndef::samplesdir[]
+:samplesdir: {docdir}/../../../..
+endif::[]
+:examples: {samplesdir}/molap/examples
+:kotlin: {examples}/kotlin/src/test/kotlin/org/molap/examples
+:java: {examples}/java/src/test/java/org/molap/examples
+:scala: {examples}/scala/src/test/scala/org/molap/examples
+:javascript: {examples}/javascript
+:typescript: {examples}/typescript
+:python: {examples}/python
+:r: {examples}/r
+:csharp: {examples}/csharp
+:dart: {examples}/dart/test
+:elixir: {examples}/elixir/test
+:rust: {examples}/rust/tests
+:swift: {examples}/swift/MOLAPExamples/Tests/MOLAPExamples
+
+MOLAP is a data frame library written in Kotlin Multiplatform. The same frames and operations run on the JVM, in the
+browser (JavaScript and WebAssembly) and natively, and, through its C library, in Python, R, C#, Dart, Elixir, Rust
+and Swift. Most operations return live views that follow the frames they were made of; an OLAP cube and a
+crossfilter are built in.
+
+This guide starts with installing MOLAP and reading a first frame, then describes the concepts, each family of
+operations, and how MOLAP is used from each language. Every example is a test of the MOLAP repository, compiled and
+run in its language, so the code shown is the code that runs. The tabs of an example show it in each language that
+has it.
+
+include::getting-started.adoc[]
+
+[[part-guide]]
+= The guide
+
+include::guide.adoc[]
+
+[[part-languages]]
+= Languages
+
+Each language has the same examples, from its own tests, and a benchmark against the data frame libraries popular
+in that language (see the link:/benchmarks/[benchmarks]).
+
+include::languages.adoc[]

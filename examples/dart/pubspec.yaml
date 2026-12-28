@@ -1,0 +1,13 @@
+name: molap_examples
+description: The Dart examples of the MOLAP developer guide and website, each tagged region of test/*_test.dart shown there and run by dart test.
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  molap:
+    path: ../../bindings/dart
+
+dev_dependencies:
+  test: ^1.25.0

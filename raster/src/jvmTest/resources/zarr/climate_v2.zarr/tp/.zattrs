@@ -1,0 +1,9 @@
+{
+  "units": "mm",
+  "long_name": "Total precipitation",
+  "_ARRAY_DIMENSIONS": [
+    "time",
+    "lat",
+    "lon"
+  ]
+}

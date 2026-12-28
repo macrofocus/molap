@@ -1,0 +1,24 @@
+{
+  "language": "Dart",
+  "library": "Dart collections",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "Dart: MOLAP vs hand-written Dart collections",
+  "source": "molap/benchmark/languages/dart (dart run bin/bench.dart)",
+  "notes": "Dart 3.14.0 (the VM, JIT, dart run); MOLAP 2026.0.22 through its C library (libmolap, Kotlin/Native, linuxX64) and the molap package (dart:ffi). There is no widely used data frame library for Dart: on pub.dev (December 2026) the most used, ml_dataframe (17 likes, about 8k downloads a month, mostly through ml_algo), holds data for machine learning and has no filter, sort, group-by or join. MOLAP is therefore compared with what a Dart developer writes by hand: a list of records (id, category, value, qty), list comprehensions, maps and sets, the CSV split by hand (the data has no quotes), the stable sort mergeSort of package:collection (List.sort is not stable), all on one isolate. Median of 5 runs after 2 warm-ups, wall clock measured in Dart, the cost of crossing into the C library included. Every result materialised (MOLAP's views with collect, new lists and maps in Dart) and checked against MOLAP's: sizes, sums, the ids of sorted rows, the aggregates of one category, the lines written. MOLAP works on several threads at reading and writing CSV, the group-bys, the join, the distinct values and the value counts (from 131,072 rows), and at copying its views into columns; on one core otherwise.",
+  "operations": [
+    { "name": "Read CSV", "molap_ms": 24.99, "other_ms": 853.17 },
+    { "name": "Filter", "molap_ms": 2.14, "other_ms": 32.33 },
+    { "name": "Computed column", "molap_ms": 0.8, "other_ms": 187.84 },
+    { "name": "Sort by value", "molap_ms": 12.03, "other_ms": 972.66 },
+    { "name": "Sort by category", "molap_ms": 5.59, "other_ms": 868.36 },
+    { "name": "Group by, sum", "molap_ms": 1.31, "other_ms": 63.6 },
+    { "name": "Group by, 3 aggregates", "molap_ms": 1.88, "other_ms": 29.08 },
+    { "name": "Join", "molap_ms": 13.02, "other_ms": 116.62 },
+    { "name": "Filter, group by", "molap_ms": 5.26, "other_ms": 45.46 },
+    { "name": "Unique", "molap_ms": 1.12, "other_ms": 23.94 },
+    { "name": "Value counts", "molap_ms": 4.69, "other_ms": 58.33 },
+    { "name": "Write CSV", "molap_ms": 26.74, "other_ms": 512.05 }
+  ]
+}

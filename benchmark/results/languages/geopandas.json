@@ -1,0 +1,108 @@
+{
+  "language": "Kotlin",
+  "library": "GeoPandas",
+  "machine": "Apple M1 Ultra, 20 cores, 128 GB, macOS 27.3, JetBrains Runtime 25.0.5.1",
+  "date": "2026-12-24",
+  "rows": 50000,
+  "title": "Geospatial: MOLAP on one thread vs GeoPandas",
+  "source": "molap/benchmark/run.sh (python_benchmark.py geo, GeoComparisonBenchmark)",
+  "notes": "50,000 polygons and their points. MOLAP after its warm-up runs on one thread (GEO_BENCHMARK_PROCESSORS=1), as in a browser; molap_parallel_ms is the time on all 20 cores. GeoPandas runs on one thread (Python 3.14.6, pandas 3.1.2, numpy 2.5.5, geopandas 1.2.1, shapely 2.2.0 (GEOS 3.14.1), Darwin arm64, 20 processors).",
+  "operations": [
+    {
+      "name": "Read GeoJSON",
+      "molap_ms": 470.768,
+      "other_ms": 334.95,
+      "molap_parallel_ms": 398.922
+    },
+    {
+      "name": "Read Shapefile (LV95)",
+      "molap_ms": 15.021,
+      "other_ms": 75.609,
+      "molap_parallel_ms": 16.646
+    },
+    {
+      "name": "Read Shapefile, convert to WGS84",
+      "molap_ms": 164.235,
+      "other_ms": 230.006,
+      "molap_parallel_ms": 159.936
+    },
+    {
+      "name": "Reproject 50,000 polygons LV95 to WGS84",
+      "molap_ms": 152.8,
+      "other_ms": 153.549,
+      "molap_parallel_ms": 13.245
+    },
+    {
+      "name": "Total area",
+      "molap_ms": 0.774,
+      "other_ms": 0.635,
+      "molap_parallel_ms": 1.17
+    },
+    {
+      "name": "Centroids",
+      "molap_ms": 5.435,
+      "other_ms": 14.511,
+      "molap_parallel_ms": 4.801
+    },
+    {
+      "name": "Intersects a rectangle (STRtree)",
+      "molap_ms": 21.641,
+      "other_ms": 6.6,
+      "molap_parallel_ms": 14.191
+    },
+    {
+      "name": "Buffer 10 m, total area",
+      "molap_ms": 402.474,
+      "other_ms": 298.194,
+      "molap_parallel_ms": 84.71
+    },
+    {
+      "name": "Spatial join, points within polygons",
+      "molap_ms": 45.236,
+      "other_ms": 43.462,
+      "molap_parallel_ms": 37.975
+    },
+    {
+      "name": "Nearest join, 20,000 points to polygons",
+      "molap_ms": 35.803,
+      "other_ms": 109.854,
+      "molap_parallel_ms": 43.437
+    },
+    {
+      "name": "Dissolve 5,000 polygons by canton",
+      "molap_ms": 178.463,
+      "other_ms": 112.752,
+      "molap_parallel_ms": 33.863
+    },
+    {
+      "name": "Overlay 5,000 polygons with a grid of 400 cells",
+      "molap_ms": 56.923,
+      "other_ms": 45.088,
+      "molap_parallel_ms": 74.886
+    },
+    {
+      "name": "Clip 50,000 polygons to a rectangle",
+      "molap_ms": 10.873,
+      "other_ms": 11.846,
+      "molap_parallel_ms": 32.741
+    },
+    {
+      "name": "Write GeoJSON",
+      "molap_ms": 326.859,
+      "other_ms": 890.303,
+      "molap_parallel_ms": 294.661
+    },
+    {
+      "name": "Read GeoParquet",
+      "molap_ms": 13.734,
+      "other_ms": 28.666,
+      "molap_parallel_ms": 18.739
+    },
+    {
+      "name": "Write GeoParquet",
+      "molap_ms": 24.706,
+      "other_ms": 36.337,
+      "molap_parallel_ms": 22.004
+    }
+  ]
+}

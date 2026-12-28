@@ -1,0 +1,24 @@
+{
+  "language": "Kotlin/Wasm",
+  "library": "MOLAP on Kotlin/JS",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS, Node.js 26.15.1",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "Node.js: MOLAP on Kotlin/Wasm vs Kotlin/JS",
+  "source": "molap/benchmark/languages/wasm (./gradlew :molap-benchmark-wasm:bench)",
+  "notes": "MOLAP 2026.0.22 compiled from Kotlin to WebAssembly (Kotlin/Wasm, with WasmGC) and to JavaScript (Kotlin/JS), the same benchmark program in both (molap/benchmark/languages/wasm), on the same Node.js, one thread: the twelve operations through org.molap.api.Frame, the API of the npm package and of the C library; its filters, sorts, computed columns, joins and aggregations are views, each copied with collect() inside the timing. Read CSV includes reading the file as text. Every result checked against MOLAP's (row counts, sums, the order of the ids after the sorts, the values per category, the CSV written read back). Write CSV writes the file. Node.js with --max-old-space-size=8192 --expose-gc (a collection between runs, outside the timing); 2 warm-up runs, then the median of 5. Load average at the end of the run: 4.92.",
+  "operations": [
+    { "name": "Read CSV", "molap_ms": 513.9, "other_ms": 851.2 },
+    { "name": "Filter", "molap_ms": 13.19, "other_ms": 59.19 },
+    { "name": "Computed column", "molap_ms": 4.821, "other_ms": 10.98 },
+    { "name": "Sort by value", "molap_ms": 142.8, "other_ms": 108.6 },
+    { "name": "Sort by category", "molap_ms": 35.68, "other_ms": 35.34 },
+    { "name": "Group by, sum", "molap_ms": 17.24, "other_ms": 42.37 },
+    { "name": "Group by, 3 aggregates", "molap_ms": 32.3, "other_ms": 102.7 },
+    { "name": "Join", "molap_ms": 40.31, "other_ms": 44.51 },
+    { "name": "Filter, group by", "molap_ms": 17.08, "other_ms": 74.29 },
+    { "name": "Unique", "molap_ms": 15.07, "other_ms": 8.717 },
+    { "name": "Value counts", "molap_ms": 16.9, "other_ms": 14.68 },
+    { "name": "Write CSV", "molap_ms": 395.1, "other_ms": 386.0 }
+  ]
+}

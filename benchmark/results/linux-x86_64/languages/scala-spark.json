@@ -1,0 +1,24 @@
+{
+  "language": "Scala",
+  "library": "Spark 4.3.0 (local)",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS, OpenJDK 64-Bit Server VM 25.0.5.1+1-b635.117",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "Scala: MOLAP vs Spark (local mode)",
+  "source": "molap/benchmark/languages/scala (./gradlew :molap-benchmark-scala:bench)",
+  "notes": "MOLAP 2026.0.18 (org.molap.api.Frame over its column store, every view collected) and Apache Spark 4.3.0 (Scala 2.13 artifacts called from Scala 3.10.1; local[*], 112 cores, its defaults: spark.sql.shuffle.partitions 200, adaptive query execution true) in one JVM (OpenJDK 64-Bit Server VM 25.0.5.1+1-b635.117, 16 GB heap, G1), MOLAP measured before the SparkSession started. Each operation 5 warm-up runs (JIT and Spark's code generation) then 5 timed runs, the median; the first run of each is in the table. Spark reads the CSV with header and inferSchema (two passes) and caches it (9 partitions), as a table held in memory; the other operations start from that cache. Results with a row per input row are materialised by Spark's no-op sink (every column computed, nothing kept), the small ones collected; MOLAP's collect() copies its views (filters, sorts, joins, computed columns, and the aggregations, which are views computed when read) into a column store. Spark's sort is not stable (a total order on category only). Spark writes the CSV in parallel as a directory of part files, MOLAP one file. Sizes and checksums of every result checked equal. Spark is built to spread work over a cluster: in local mode each action still plans, generates code and schedules tasks (a few milliseconds of fixed cost per query, which dominates the small results), and starting the SparkSession took 1613 ms (not counted). The column spark 112 shuffle partitions is Spark again with spark.sql.shuffle.partitions = 112, the number of cores, a common tuning for one machine.",
+  "operations": [
+    { "name": "Read CSV", "molap_ms": 62.76, "other_ms": 625.25, "molap_first_run_ms": 1056.29, "spark_first_run_ms": 1549.97 },
+    { "name": "Filter", "molap_ms": 4.89, "other_ms": 50.05, "molap_first_run_ms": 215.36, "spark_first_run_ms": 405.05, "spark_112_shuffle_partitions_ms": 42.02 },
+    { "name": "Computed column", "molap_ms": 2.17, "other_ms": 46.69, "molap_first_run_ms": 25.00, "spark_first_run_ms": 231.03, "spark_112_shuffle_partitions_ms": 43.43 },
+    { "name": "Sort by value", "molap_ms": 10.31, "other_ms": 253.43, "molap_first_run_ms": 104.17, "spark_first_run_ms": 1351.03, "spark_112_shuffle_partitions_ms": 238.72 },
+    { "name": "Sort by category", "molap_ms": 8.87, "other_ms": 258.61, "molap_first_run_ms": 44.98, "spark_first_run_ms": 527.55, "spark_112_shuffle_partitions_ms": 307.72 },
+    { "name": "Group by, sum", "molap_ms": 1.48, "other_ms": 137.06, "molap_first_run_ms": 30.07, "spark_first_run_ms": 403.55, "spark_112_shuffle_partitions_ms": 97.21 },
+    { "name": "Group by, 3 aggregates", "molap_ms": 1.75, "other_ms": 141.52, "molap_first_run_ms": 9.16, "spark_first_run_ms": 413.45, "spark_112_shuffle_partitions_ms": 102.98 },
+    { "name": "Join", "molap_ms": 8.70, "other_ms": 159.52, "molap_first_run_ms": 27.41, "spark_first_run_ms": 398.18, "spark_112_shuffle_partitions_ms": 142.97 },
+    { "name": "Filter, group by", "molap_ms": 5.32, "other_ms": 116.16, "molap_first_run_ms": 63.74, "spark_first_run_ms": 320.12, "spark_112_shuffle_partitions_ms": 97.87 },
+    { "name": "Unique", "molap_ms": 1.41, "other_ms": 107.81, "molap_first_run_ms": 2.76, "spark_first_run_ms": 252.23, "spark_112_shuffle_partitions_ms": 84.05 },
+    { "name": "Value counts", "molap_ms": 1.93, "other_ms": 119.95, "molap_first_run_ms": 5.09, "spark_first_run_ms": 311.65, "spark_112_shuffle_partitions_ms": 90.14 },
+    { "name": "Write CSV", "molap_ms": 73.95, "other_ms": 178.51, "molap_first_run_ms": 325.24, "spark_first_run_ms": 373.51, "spark_112_shuffle_partitions_ms": 197.21 }
+  ]
+}

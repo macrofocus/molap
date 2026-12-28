@@ -1,0 +1,3 @@
+#!/bin/sh
+# configure on Windows (run by R with the sh of Rtools): the same steps, writing src/Makevars.win
+sh ./configure win

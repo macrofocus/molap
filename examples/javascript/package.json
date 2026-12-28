@@ -1,0 +1,13 @@
+{
+  "name": "molap-examples-javascript",
+  "private": true,
+  "type": "module",
+  "description": "The JavaScript examples of the MOLAP website: each between // region <name> and // endregion, run by node:test.",
+  "scripts": {
+    "test": "node --test",
+    "serve": "node browser/serve.mjs"
+  },
+  "dependencies": {
+    "@macrofocus/molap": "file:../../api/build/dist/js/productionLibrary"
+  }
+}

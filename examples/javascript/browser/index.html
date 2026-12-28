@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>MOLAP in the browser</title>
+    <style>
+        body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 52rem; padding: 0 1rem; color: #1d232a; }
+        table { border-collapse: collapse; margin: 0.5rem 0 1.5rem; }
+        th, td { padding: 0.2rem 0.8rem; border-bottom: 1px solid #d8dde3; text-align: left; }
+        td.n { text-align: right; font-variant-numeric: tabular-nums; }
+        #status { color: #666; }
+    </style>
+    <!-- the package as built (./gradlew :molap-api:jsNodeProductionLibraryDistribution, then npm install here) -->
+    <script type="importmap">{ "imports": { "@macrofocus/molap": "../node_modules/@macrofocus/molap/index.mjs" } }</script>
+</head>
+<body>
+<h1>MOLAP in the browser</h1>
+<p id="status">Loading…</p>
+<h2>Units and revenue by region</h2>
+<div id="by-region"></div>
+<h2>Units by region and product</h2>
+<div id="pivot"></div>
+<p id="parquet"></p>
+<script type="module">
+    import { readCsv, readParquet } from '@macrofocus/molap';
+
+    /** A frame as an HTML table. */
+    function table(frame) {
+        const head = frame.columns.map((c) => `<th>${c}</th>`).join('');
+        const rows = frame.toRecords().map((r) => '<tr>' + frame.columns.map((c) => {
+            const v = r[c];
+            return typeof v === 'number' ? `<td class="n">${v.toLocaleString('en-US')}</td>` : `<td>${v ?? ''}</td>`;
+        }).join('') + '</tr>').join('');
+        return `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    try {
+        const started = performance.now();
+        const sales = readCsv(await (await fetch('../data/sales.csv')).text());
+        const byRegion = sales
+            .withColumn('revenue', 'units * price')
+            .groupBy(['region'])
+            .agg(['sum(units) as units', 'sum(revenue) as revenue', 'count() as sales'])
+            .sort(['revenue'], [true]);
+        document.getElementById('by-region').innerHTML = table(byRegion);
+        document.getElementById('pivot').innerHTML = table(sales.pivot(['region'], 'product', 'units'));
+
+        // a Parquet file made in the page (a Uint8Array) and read back from an ArrayBuffer, as fetch() gives
+        const bytes = sales.toParquet();
+        const back = await readParquet(await new Blob([bytes]).arrayBuffer());
+        document.getElementById('parquet').textContent =
+            `Parquet round trip: ${bytes.length} bytes, ${back.height} rows, ${back.width} columns.`;
+
+        const status = document.getElementById('status');
+        status.textContent = `${sales.height} sales read and summarised in ${(performance.now() - started).toFixed(1)} ms.`;
+        document.body.dataset.status = 'ok';
+    } catch (error) {
+        document.getElementById('status').textContent = `Error: ${error.message}`;
+        document.body.dataset.status = 'error';
+        throw error;
+    }
+</script>
+</body>
+</html>

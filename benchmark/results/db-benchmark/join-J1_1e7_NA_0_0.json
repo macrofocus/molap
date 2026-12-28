@@ -1,0 +1,373 @@
+{
+  "task": "join",
+  "data": "J1_1e7_NA_0_0",
+  "rows": 10000000,
+  "size": "0.5 GB",
+  "machine": "Apple M1 Ultra, 20 cores, 128 GB, macOS 27.3",
+  "date": "2026-12-24",
+  "source": "molap/benchmark/db-benchmark (run.sh)",
+  "notes": "duckdblabs/db-benchmark 8bcbaa3, its data and solution scripts run one after another on one machine, MOLAP and PostgreSQL added. Load average (1 min) before → after each solution: MOLAP 2.34→4.05; PostgreSQL 4.05→2.84; pandas 2.84→2.32; Polars 2.32→9.92; DuckDB 9.92→9.21; DataFusion 9.21→9.21; chDB (ClickHouse) 9.21→9.75; Spark 9.75→14.39; Dask 14.39→13.32; data.table 13.32→7.50; dplyr 7.50→4.01; collapse 4.01→3.50.",
+  "solutions": [
+    {
+      "id": "molap",
+      "name": "MOLAP",
+      "language": "Kotlin (JVM)",
+      "version": "2026.0.22",
+      "notes": "load average 2.34 before, 4.05 after"
+    },
+    {
+      "id": "postgres",
+      "name": "PostgreSQL",
+      "language": "SQL",
+      "version": "19.0",
+      "notes": "load average 4.05 before, 2.84 after"
+    },
+    {
+      "id": "pandas",
+      "name": "pandas",
+      "language": "Python",
+      "version": "3.1.0",
+      "notes": "load average 2.84 before, 2.32 after"
+    },
+    {
+      "id": "polars",
+      "name": "Polars",
+      "language": "Python",
+      "version": "2.1.0",
+      "notes": "load average 2.32 before, 9.92 after"
+    },
+    {
+      "id": "duckdb",
+      "name": "DuckDB",
+      "language": "Python (SQL)",
+      "version": "2.0.1",
+      "notes": "load average 9.92 before, 9.21 after"
+    },
+    {
+      "id": "datafusion",
+      "name": "DataFusion",
+      "language": "Python",
+      "version": "55.0.0",
+      "notes": "db-benchmark's DataFusion script writes only the first check value of each answer; load average 9.21 before, 9.21 after"
+    },
+    {
+      "id": "chdb",
+      "name": "chDB (ClickHouse)",
+      "language": "Python (SQL)",
+      "version": "4.4.0",
+      "notes": "load average 9.21 before, 9.75 after"
+    },
+    {
+      "id": "spark",
+      "name": "Spark",
+      "language": "Python (PySpark)",
+      "version": "4.2.1",
+      "notes": "load average 9.75 before, 14.39 after"
+    },
+    {
+      "id": "dask",
+      "name": "Dask",
+      "language": "Python",
+      "version": "2026.8.0",
+      "notes": "load average 14.39 before, 13.32 after"
+    },
+    {
+      "id": "datatable",
+      "name": "data.table",
+      "language": "R",
+      "version": "1.18.4",
+      "notes": "load average 13.32 before, 7.50 after"
+    },
+    {
+      "id": "dplyr",
+      "name": "dplyr",
+      "language": "R",
+      "version": "1.2.1",
+      "notes": "load average 7.50 before, 4.01 after"
+    },
+    {
+      "id": "collapse",
+      "name": "collapse",
+      "language": "R",
+      "version": "2.1.7",
+      "notes": "load average 4.01 before, 3.50 after"
+    }
+  ],
+  "questions": [
+    {
+      "name": "small inner on int",
+      "level": "basic",
+      "out_rows": 8998860,
+      "times": {
+        "molap": [
+          0.057,
+          0.015
+        ],
+        "postgres": [
+          3.239,
+          3.219
+        ],
+        "pandas": [
+          0.2,
+          0.154
+        ],
+        "polars": [
+          9.24,
+          0.165
+        ],
+        "duckdb": [
+          0.055,
+          0.047
+        ],
+        "datafusion": [
+          0.053,
+          0.051
+        ],
+        "chdb": [
+          0.112,
+          0.097
+        ],
+        "spark": [
+          1.272,
+          1.015
+        ],
+        "dask": [
+          0.154,
+          0.109
+        ],
+        "datatable": [
+          0.134,
+          0.106
+        ],
+        "dplyr": [
+          0.474,
+          0.21
+        ],
+        "collapse": [
+          0.082,
+          0.069
+        ]
+      }
+    },
+    {
+      "name": "medium inner on int",
+      "level": "basic",
+      "out_rows": 8998412,
+      "times": {
+        "molap": [
+          0.014,
+          0.012
+        ],
+        "postgres": [
+          3.793,
+          3.849
+        ],
+        "pandas": [
+          0.19,
+          0.195
+        ],
+        "polars": [
+          0.169,
+          0.167
+        ],
+        "duckdb": [
+          0.053,
+          0.052
+        ],
+        "datafusion": [
+          0.063,
+          0.065
+        ],
+        "chdb": [
+          0.105,
+          0.104
+        ],
+        "spark": [
+          1.322,
+          1.301
+        ],
+        "dask": [
+          0.118,
+          0.128
+        ],
+        "datatable": [
+          0.146,
+          0.149
+        ],
+        "dplyr": [
+          0.312,
+          0.311
+        ],
+        "collapse": [
+          0.165,
+          0.163
+        ]
+      }
+    },
+    {
+      "name": "medium outer on int",
+      "level": "basic",
+      "out_rows": 10000000,
+      "times": {
+        "molap": [
+          0.025,
+          0.007
+        ],
+        "postgres": [
+          4.071,
+          4.085
+        ],
+        "pandas": [
+          0.258,
+          0.239
+        ],
+        "polars": [
+          0.17,
+          0.174
+        ],
+        "duckdb": [
+          0.064,
+          0.062
+        ],
+        "datafusion": [
+          0.072,
+          0.071
+        ],
+        "chdb": [
+          0.095,
+          0.091
+        ],
+        "spark": [
+          1.521,
+          1.246
+        ],
+        "dask": [
+          0.121,
+          0.095
+        ],
+        "datatable": [
+          0.235,
+          0.205
+        ],
+        "dplyr": [
+          0.354,
+          0.343
+        ],
+        "collapse": [
+          0.142,
+          0.142
+        ]
+      }
+    },
+    {
+      "name": "medium inner on factor",
+      "level": "basic",
+      "out_rows": 8998412,
+      "times": {
+        "molap": [
+          0.028,
+          0.015
+        ],
+        "postgres": [
+          3.747,
+          3.727
+        ],
+        "pandas": [
+          2.132,
+          1.987
+        ],
+        "polars": [
+          0.167,
+          0.176
+        ],
+        "duckdb": [
+          0.052,
+          0.051
+        ],
+        "datafusion": [
+          0.073,
+          0.072
+        ],
+        "chdb": [
+          0.106,
+          0.101
+        ],
+        "spark": [
+          1.651,
+          1.334
+        ],
+        "dask": [
+          0.39,
+          0.371
+        ],
+        "datatable": [
+          0.15,
+          0.147
+        ],
+        "dplyr": [
+          0.32,
+          0.316
+        ],
+        "collapse": [
+          0.06,
+          0.058
+        ]
+      }
+    },
+    {
+      "name": "big inner on int",
+      "level": "basic",
+      "out_rows": 9000000,
+      "times": {
+        "molap": [
+          0.069,
+          0.064
+        ],
+        "postgres": [
+          9.705,
+          9.428
+        ],
+        "pandas": [
+          1.246,
+          1.143
+        ],
+        "polars": [
+          0.945,
+          0.338
+        ],
+        "duckdb": [
+          0.167,
+          0.133
+        ],
+        "datafusion": [
+          0.275,
+          0.262
+        ],
+        "chdb": [
+          0.332,
+          0.307
+        ],
+        "spark": [
+          6.327,
+          6.46
+        ],
+        "dask": [
+          1.366,
+          1.264
+        ],
+        "datatable": [
+          1.146,
+          1.141
+        ],
+        "dplyr": [
+          2.451,
+          2.392
+        ],
+        "collapse": [
+          0.397,
+          0.368
+        ]
+      }
+    }
+  ]
+}

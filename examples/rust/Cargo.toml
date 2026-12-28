@@ -1,0 +1,13 @@
+[package]
+name = "molap-examples"
+version = "0.1.0"
+edition = "2024"
+description = "The Rust examples of the MOLAP developer guide and website: each tagged region of tests/*.rs is shown there and run by cargo test"
+publish = false
+
+[dependencies]
+molap = { path = "../../bindings/rust" }
+# for the rpath to libmolap in build.rs (DEP_MOLAP_LIB_DIR)
+molap-sys = { path = "../../bindings/rust/molap-sys" }
+
+[workspace]

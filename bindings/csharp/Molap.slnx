@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Molap/Molap.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Molap.Tests/Molap.Tests.csproj" />
+  </Folder>
+</Solution>

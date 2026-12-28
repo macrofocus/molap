@@ -1,0 +1,11 @@
+{
+  "units": "degC",
+  "long_name": "2 metre temperature",
+  "standard_name": "air_temperature",
+  "cell_methods": "time: point",
+  "_ARRAY_DIMENSIONS": [
+    "time",
+    "lat",
+    "lon"
+  ]
+}

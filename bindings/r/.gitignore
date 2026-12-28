@@ -1,0 +1,11 @@
+src/*.o
+src/*.so
+src/*.dll
+src/Makevars
+src/Makevars.win
+libmolap/
+*.dylib
+*.tar.gz
+molap.Rcheck/
+config.log
+config.status

@@ -1,0 +1,10 @@
+{
+  "units": "mm",
+  "long_name": "Total precipitation",
+  "cell_methods": "time: sum",
+  "_ARRAY_DIMENSIONS": [
+    "time",
+    "lat",
+    "lon"
+  ]
+}

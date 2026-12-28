@@ -1,0 +1,19 @@
+# The Python side of the raster benchmark (benchmark/raster/run.sh): the data generator (NumPy, rasterio for the
+# GeoTIFF), the PostGIS solution (psycopg) and the Python solution (rioxarray, xarray, exactextract, GeoPandas).
+[project]
+name = "molap-raster-benchmark"
+version = "0"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy==2.5.5",
+  "rasterio",
+  "psycopg[binary]>=3.2",
+  "psutil",
+  "xarray",
+  "rioxarray",
+  "exactextract",
+  "geopandas",
+]
+
+[tool.uv]
+package = false

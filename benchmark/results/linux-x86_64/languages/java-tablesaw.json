@@ -1,0 +1,24 @@
+{
+  "language": "Java",
+  "library": "Tablesaw",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS, JetBrains s.r.o. 25.0.5.1+1-b635.117, -Xmx8g",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "Java: MOLAP vs Tablesaw",
+  "source": "molap/benchmark/languages/java (./gradlew :molap-benchmark-java:run)",
+  "notes": "MOLAP 2026.0.22 through its Kotlin API called from Java (ReadCsvKt.readCsv into a ColumnStoreDataFrame, ExpressionsKt.filter and add with expressions, OperationsKt.sortBy, innerJoin, distinct, GroupByKt.groupBy, DescribeKt.valueCounts, WriteCsvColumnsKt.writeCsv), every view copied into a column store (toColumnStore) inside the timing; Tablesaw 0.44.4 (tablesaw-core) on its defaults. Both on their defaults for threads: MOLAP parses the columns of a CSV in parallel and runs its group-bys, join, distinct values and value counts (from 131,072 rows) and the copying of its views on several threads, Tablesaw sorts with a parallel quicksort, the rest runs on one thread in both. Tablesaw's sort is not stable: Sort by category sorts by category then id (the order of the file) to give the same rows as MOLAP's stable sort. Group by, 3 aggregates in Tablesaw is two summarize calls (sum of value; mean of qty and count) put side by side, since one summarize applies every function to every column. Tablesaw keeps the number of rows of each value in the dictionary of a string column as it builds it, so Unique and Value counts read the dictionary (1,000 entries) where MOLAP goes through the codes of the million rows. Read CSV includes reading the file in both. JVM: 5 warm-up runs (for the JIT) then 5 timed runs per operation, the median; every result checked equal (row counts, sums per group, the order of the sorted rows, the distinct values and counts).",
+  "operations": [
+    { "name": "Read CSV", "molap_ms": 89.31, "other_ms": 869.1 },
+    { "name": "Filter", "molap_ms": 4.14, "other_ms": 72.07 },
+    { "name": "Computed column", "molap_ms": 1.35, "other_ms": 10.77 },
+    { "name": "Sort by value", "molap_ms": 6.27, "other_ms": 167.3 },
+    { "name": "Sort by category", "molap_ms": 3.64, "other_ms": 266.2 },
+    { "name": "Group by, sum", "molap_ms": 2.23, "other_ms": 228.0 },
+    { "name": "Group by, 3 aggregates", "molap_ms": 3.07, "other_ms": 554.8 },
+    { "name": "Join", "molap_ms": 15.97, "other_ms": 387.3 },
+    { "name": "Filter, group by", "molap_ms": 5.88, "other_ms": 205.4 },
+    { "name": "Unique", "molap_ms": 1.89, "other_ms": 0.408 },
+    { "name": "Value counts", "molap_ms": 1.67, "other_ms": 0.409 },
+    { "name": "Write CSV", "molap_ms": 26.21, "other_ms": 437.8 }
+  ]
+}

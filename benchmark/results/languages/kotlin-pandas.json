@@ -1,0 +1,297 @@
+{
+ "language": "Kotlin",
+ "library": "pandas",
+ "machine": "Apple M1 Ultra (20 cores), 128 GB, macOS 27.3; JetBrains Runtime 25.0.5.1, 8 GB heap; Python 3.14.6",
+ "date": "2026-12-25",
+ "rows": 1000000,
+ "title": "Kotlin: MOLAP vs pandas (Python)",
+ "source": "molap/benchmark/run.sh (DataFrameComparisonBenchmark in molap-benchmark-kotlin-dataframe, python_benchmark.py tabular and polars); raw results in molap/benchmark/results/2026-12-25",
+ "notes": "MOLAP's column store (ColumnStoreDataFrame) on the JVM, from Kotlin; id: Int, category: String (1,000 values), value: Double, qty: Int, read from the same dataset.csv. MOLAP: each operation warmed up, then the median of 3 to 7 runs, and for this file the median of 5 runs of the whole benchmark (other work on the machine moves single operations by up to 2x between runs). MOLAP runs its group-bys and joins of 131,072 rows or more on the JVM's threads, as well as parsing and writing CSV; its other kernels on one thread. pandas 3.1.2 (NumPy 2.5.5) on one thread, vectorised where pandas can be (apply(axis=1) only where the operation is a row lambda).",
+ "operations": [
+  {
+   "name": "build from columns",
+   "molap_ms": 15.2,
+   "other_ms": 27.2
+  },
+  {
+   "name": "build from objects",
+   "molap_ms": 32.1,
+   "other_ms": 263.0
+  },
+  {
+   "name": "sum of a column",
+   "molap_ms": 0.375,
+   "other_ms": 0.38
+  },
+  {
+   "name": "mean, min and max of a column",
+   "molap_ms": 0.213,
+   "other_ms": 1.67
+  },
+  {
+   "name": "read every cell of a column (by key)",
+   "molap_ms": 4.97,
+   "other_ms": 50.0
+  },
+  {
+   "name": "read every cell (row-wise df[r][c])",
+   "molap_ms": 14.2,
+   "other_ms": 5910.0
+  },
+  {
+   "name": "filter value > 0.5 (row predicate)",
+   "molap_ms": 19.7,
+   "other_ms": 1801.0
+  },
+  {
+   "name": "filter value > 0.5 (column predicate)",
+   "molap_ms": 0.924,
+   "other_ms": 5.95
+  },
+  {
+   "name": "filter (column predicate), then copy",
+   "molap_ms": 1.76,
+   "other_ms": 6.27
+  },
+  {
+   "name": "sort by value",
+   "molap_ms": 2.61,
+   "other_ms": 117.0
+  },
+  {
+   "name": "sort by value, then copy (toColumnStore)",
+   "molap_ms": 4.16,
+   "other_ms": 118.0
+  },
+  {
+   "name": "sort by category (strings)",
+   "molap_ms": 1.0,
+   "other_ms": 219.0
+  },
+  {
+   "name": "sort by category, value descending",
+   "molap_ms": 3.76,
+   "other_ms": 169.0
+  },
+  {
+   "name": "group by category, sum value",
+   "molap_ms": 1.1,
+   "other_ms": 16.7
+  },
+  {
+   "name": "group by category: sum, mean, count",
+   "molap_ms": 1.28,
+   "other_ms": 21.9
+  },
+  {
+   "name": "group by category and qty, sum value",
+   "molap_ms": 8.41,
+   "other_ms": 37.0
+  },
+  {
+   "name": "distinct categories",
+   "molap_ms": 0.651,
+   "other_ms": 17.2
+  },
+  {
+   "name": "inner join on category (rows)",
+   "molap_ms": 1.07,
+   "other_ms": 47.1
+  },
+  {
+   "name": "inner join on category, then copy",
+   "molap_ms": 1.74,
+   "other_ms": 48.4
+  },
+  {
+   "name": "inner join on category, sum a joined column",
+   "molap_ms": 1.25,
+   "other_ms": 47.6
+  },
+  {
+   "name": "add value * qty (row lambda), sum it",
+   "molap_ms": 20.2,
+   "other_ms": 2589.0
+  },
+  {
+   "name": "add value * qty (column expression), sum it",
+   "molap_ms": 1.21,
+   "other_ms": 1.23
+  },
+  {
+   "name": "describe",
+   "molap_ms": 5.76,
+   "other_ms": 50.6
+  },
+  {
+   "name": "value counts of category",
+   "molap_ms": 2.01,
+   "other_ms": 12.5
+  },
+  {
+   "name": "pivot counts category × qty",
+   "molap_ms": 2.19,
+   "other_ms": 36.7
+  },
+  {
+   "name": "left join on category, sum a joined column",
+   "molap_ms": 1.17,
+   "other_ms": 47.6
+  },
+  {
+   "name": "semi join (filterJoin) on half the categories",
+   "molap_ms": 0.798,
+   "other_ms": 26.1
+  },
+  {
+   "name": "anti join (excludeJoin) on half the categories",
+   "molap_ms": 0.826,
+   "other_ms": 25.7
+  },
+  {
+   "name": "join with a condition (10000 rows × 100 ranges)",
+   "molap_ms": 1.13,
+   "other_ms": 11.5
+  },
+  {
+   "name": "sort by category ascending, value descending",
+   "molap_ms": 3.7,
+   "other_ms": 169.0
+  },
+  {
+   "name": "update where value > 0.5, sum it",
+   "molap_ms": 0.8,
+   "other_ms": 1.69
+  },
+  {
+   "name": "convert qty to Double, sum it",
+   "molap_ms": 0.53,
+   "other_ms": 0.905
+  },
+  {
+   "name": "gather value and qty into rows",
+   "molap_ms": 2.24,
+   "other_ms": 12.8
+  },
+  {
+   "name": "median of a column",
+   "molap_ms": 1.16,
+   "other_ms": 8.42
+  },
+  {
+   "name": "standard deviation of a column",
+   "molap_ms": 0.304,
+   "other_ms": 2.25
+  },
+  {
+   "name": "group by category: median value",
+   "molap_ms": 2.58,
+   "other_ms": 26.5
+  },
+  {
+   "name": "group by category: std value",
+   "molap_ms": 2.15,
+   "other_ms": 17.1
+  },
+  {
+   "name": "group by category: first row of each",
+   "molap_ms": 0.751,
+   "other_ms": 25.5
+  },
+  {
+   "name": "group by category: row of the smallest value",
+   "molap_ms": 2.19,
+   "other_ms": 16.9
+  },
+  {
+   "name": "pivot matches category × qty",
+   "molap_ms": 2.09,
+   "other_ms": 36.7
+  },
+  {
+   "name": "group by category: sort within, first row",
+   "molap_ms": 1.98,
+   "other_ms": 170.0
+  },
+  {
+   "name": "sum across value and qty per row (rowSum)",
+   "molap_ms": 0.713,
+   "other_ms": 2.76
+  },
+  {
+   "name": "cumulative sum of value",
+   "molap_ms": 1.29,
+   "other_ms": 4.24
+  },
+  {
+   "name": "correlation of value and qty",
+   "molap_ms": 1.19,
+   "other_ms": 8.27
+  },
+  {
+   "name": "shuffle, then copy",
+   "molap_ms": 5.49,
+   "other_ms": 40.1
+  },
+  {
+   "name": "concat with itself, then copy",
+   "molap_ms": 2.0,
+   "other_ms": 1.08
+  },
+  {
+   "name": "parse 200000 decimals from strings",
+   "molap_ms": 1.41,
+   "other_ms": 35.1
+  },
+  {
+   "name": "edit a cell, read filter + group + sort again",
+   "molap_ms": 14.9,
+   "other_ms": 65.9
+  },
+  {
+   "name": "parse CSV (200000 rows, 6 MB)",
+   "molap_ms": 4.07,
+   "other_ms": 15.1
+  },
+  {
+   "name": "write CSV (200000 rows)",
+   "molap_ms": 3.78,
+   "other_ms": 189.0
+  },
+  {
+   "name": "write JSON (200000 rows)",
+   "molap_ms": 12.7,
+   "other_ms": 97.0
+  },
+  {
+   "name": "read Parquet (1000000 rows)",
+   "molap_ms": 5.78,
+   "other_ms": 14.1
+  },
+  {
+   "name": "write Parquet (1000000 rows)",
+   "molap_ms": 7.98,
+   "other_ms": 66.9
+  },
+  {
+   "name": "many keys: group by user, sum value",
+   "molap_ms": 9.83,
+   "other_ms": 166.0
+  },
+  {
+   "name": "many keys: distinct users",
+   "molap_ms": 4.6,
+   "other_ms": 66.0
+  },
+  {
+   "name": "many keys: sort by user",
+   "molap_ms": 9.66,
+   "other_ms": 257.0
+  },
+  {
+   "name": "many keys: inner join on user",
+   "molap_ms": 4.32,
+   "other_ms": 98.5
+  }
+ ]
+}

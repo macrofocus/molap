@@ -1,0 +1,16 @@
+# The order file of libmolap on macOS (ld -order_file, api/build.gradle.kts): where the merged globals of the
+# Kotlin/Native runtime that hold its safepoint flag are in __bss, which starts on a page. Otherwise their place moves
+# with every change to MOLAP's code, and in about half the builds the flag every thread reads at each turn of its loops
+# shares a cache line (128 bytes on Apple's processors) with the storage of the objects that threads allocate, 48 bytes
+# after it, which they write: then reading a CSV takes 41 to 50 ms instead of 30 (a million rows).
+#
+# The flag also moves within the block, with MOLAP's code and with Kotlin (from 0xd58 to 0xe00 between 2026-12-19 and
+# 2026-12-23). So types of the standard library, 32 bytes each, come before the block, none to three of them, for the
+# flag to be in the last 48 bytes of its line. The build checks it, and says how many are needed (add
+# _ktypew:kotlin.reflect.KFunction1, or take the last away).
+_ktypew:kotlin.reflect.KFunction0
+_ktypew:kotlin.reflect.KFunction1
+__MergedGlobals.2
+# After an upgrade of Kotlin, time Read CSV through a binding again (benchmark/languages). Linked statically into a
+# program (libmolap.a), the program's linker places them: give it this file too (-order_file, and
+# -sectalign __DATA __bss 0x1000).

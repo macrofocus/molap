@@ -1,0 +1,4 @@
+org.molap.jdbc.sqlserver.SqlServerVendor
+org.molap.jdbc.sqlserver.AzureSqlVendor
+org.molap.jdbc.sqlserver.AzureSynapseVendor
+org.molap.jdbc.sqlserver.SybaseVendor

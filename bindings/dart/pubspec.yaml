@@ -1,0 +1,23 @@
+name: molap
+description: MOLAP data frames in Dart, a binding with dart:ffi over the C library of MOLAP (molap.h).
+version: 2027.0.0
+homepage: https://www.molap.org
+documentation: https://www.molap.org/documentation/
+topics: [dataframe, ffi, sql, csv, parquet]
+# hook/build.dart gives Dart libmolap: macOS arm64, Linux x64 and arm64, Windows x64
+platforms:
+  macos:
+  linux:
+  windows:
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  code_assets: ^2.2.0
+  crypto: ^3.0.8
+  ffi: ^2.1.0
+  hooks: ^2.2.0
+
+dev_dependencies:
+  test: ^1.25.0

@@ -1,0 +1,3 @@
+# Written into src/Makevars (src/Makevars.win on Windows) by configure, from the libmolap it found
+PKG_CPPFLAGS = @MOLAP_CFLAGS@
+PKG_LIBS = @MOLAP_LIBS@

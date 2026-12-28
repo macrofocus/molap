@@ -1,0 +1,19 @@
+MOLAP
+Copyright 2010-2026 Macrofocus GmbH
+Originally created by Luc Girardin.
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+Apache Commons Math
+Copyright 2001-2016 The Apache Software Foundation
+Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+Ported to Kotlin and modified, in org.molap.aggregates.cube: KthSelector, PivotingStrategyInterface,
+MedianOf3PivotingStrategy, and the estimation types of UnivariateStatistics (from Percentile).
+
+GWT (Google Web Toolkit), elemental.json
+Copyright 2010, 2011 Google Inc.
+Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+Ported to Kotlin Multiplatform and modified, in org.molap.json.tree.
+
+The notices of the software under other licences are in THIRD-PARTY-NOTICES.txt.

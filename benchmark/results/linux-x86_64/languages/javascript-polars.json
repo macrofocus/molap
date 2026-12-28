@@ -1,0 +1,72 @@
+{
+  "language": "JavaScript",
+  "library": "nodejs-polars 0.26.2",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS, Node.js 26.15.1",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "JavaScript: MOLAP vs nodejs-polars",
+  "source": "molap/benchmark/languages/javascript (npm run bench -- polars)",
+  "notes": "nodejs-polars (Polars in Rust through N-API) on its defaults, on all cores: readCSV(path), filter(), withColumns(), sort({maintainOrder: true}) for stable sorts, groupBy().agg(), join(), unique(), valueCounts(), writeCSV(path). MOLAP 2026.0.22 is the npm package molap (Kotlin/JS, one thread), called as any JavaScript library; its filters, sorts, computed columns, joins and aggregations are views (an aggregation is computed when first read), each copied with collect() inside the timing. Every result was checked against MOLAP's (row counts, sums, the ids at fixed positions of the sorts). Read CSV includes reading the file as text; Write CSV writes the file. Node.js 26.15.1 with --max-old-space-size=8192 --expose-gc (a collection between runs, outside the timing); 2 warm-up runs, then the median of 5. The median of 5 starts of Node.js.",
+  "operations": [
+    {
+      "name": "Read CSV",
+      "molap_ms": 782,
+      "other_ms": 14.91
+    },
+    {
+      "name": "Filter",
+      "molap_ms": 59.59,
+      "other_ms": 11.98
+    },
+    {
+      "name": "Computed column",
+      "molap_ms": 29.02,
+      "other_ms": 9.766
+    },
+    {
+      "name": "Sort by value",
+      "molap_ms": 101.2,
+      "other_ms": 17.56
+    },
+    {
+      "name": "Sort by category",
+      "molap_ms": 33.66,
+      "other_ms": 25.05
+    },
+    {
+      "name": "Group by, sum",
+      "molap_ms": 42.81,
+      "other_ms": 17.28
+    },
+    {
+      "name": "Group by, 3 aggregates",
+      "molap_ms": 115.7,
+      "other_ms": 17.84
+    },
+    {
+      "name": "Join",
+      "molap_ms": 43.12,
+      "other_ms": 9.376
+    },
+    {
+      "name": "Filter, group by",
+      "molap_ms": 66.67,
+      "other_ms": 24.14
+    },
+    {
+      "name": "Unique",
+      "molap_ms": 12.12,
+      "other_ms": 11.48
+    },
+    {
+      "name": "Value counts",
+      "molap_ms": 9.364,
+      "other_ms": 21.6
+    },
+    {
+      "name": "Write CSV",
+      "molap_ms": 376.1,
+      "other_ms": 24.6
+    }
+  ]
+}

@@ -1,0 +1,210 @@
+{
+  "task": "timeseries",
+  "data": "T1_1e7",
+  "rows": 10000000,
+  "size": "330MB of CSV",
+  "machine": "Apple M1 Ultra, 20 cores, 128 GB, macOS 27.3",
+  "date": "2026-12-26",
+  "source": "molap/benchmark/timeseries (run.sh)",
+  "notes": "10000000 ticks of 100 series (molap/benchmark/timeseries/datagen.py) and a fifth as many quotes, the times in milliseconds, all different; each question answered twice (run 1, run 2), its answer materialised and its check values compared across the libraries. Libraries on their defaults (all cores where they use them); MOLAP on the JVM (openjdk version 25.0.5.1 2026-11-17, -Xms48g -Xmx48g -XX:+UseParallelGC -XX:+AlwaysPreTouch). Load average (1 min) before → after each solution: MOLAP 2.97→3.86; pandas 3.86→3.51; Polars 3.51→3.55; DuckDB 3.55→4.87; data.table 4.87→4.72.",
+  "solutions": [
+    {
+      "id": "molap",
+      "name": "MOLAP",
+      "language": "Kotlin (JVM)",
+      "version": "2026.0.22",
+      "notes": "load average 2.97 before, 3.86 after"
+    },
+    {
+      "id": "pandas",
+      "name": "pandas",
+      "language": "Python",
+      "version": "3.1.2",
+      "notes": "load average 3.86 before, 3.51 after"
+    },
+    {
+      "id": "polars",
+      "name": "Polars",
+      "language": "Python",
+      "version": "2.2.0",
+      "notes": "load average 3.51 before, 3.55 after"
+    },
+    {
+      "id": "duckdb",
+      "name": "DuckDB",
+      "language": "Python (SQL)",
+      "version": "2.0.1",
+      "notes": "load average 3.55 before, 4.87 after"
+    },
+    {
+      "id": "datatable",
+      "name": "data.table",
+      "language": "R",
+      "version": "1.18.4",
+      "notes": "the exponentially weighted mean with base R's recursive filter (stats::filter), data.table having none; load average 4.87 before, 4.72 after"
+    }
+  ],
+  "questions": [
+    {
+      "name": "diff price by id",
+      "level": "basic",
+      "out_rows": 10000000,
+      "times": {
+        "molap": [
+          0.071,
+          0.024
+        ],
+        "pandas": [
+          0.124,
+          0.11
+        ],
+        "polars": [
+          0.188,
+          0.176
+        ],
+        "duckdb": [
+          0.154,
+          0.135
+        ],
+        "datatable": [
+          0.178,
+          0.106
+        ]
+      }
+    },
+    {
+      "name": "rolling mean 100 rows by id",
+      "level": "basic",
+      "out_rows": 10000000,
+      "times": {
+        "molap": [
+          0.065,
+          0.035
+        ],
+        "pandas": [
+          1.359,
+          1.283
+        ],
+        "polars": [
+          0.184,
+          0.186
+        ],
+        "duckdb": [
+          0.257,
+          0.253
+        ],
+        "datatable": [
+          0.117,
+          0.11
+        ]
+      }
+    },
+    {
+      "name": "rolling sum 1 hour by id",
+      "level": "basic",
+      "out_rows": 10000000,
+      "times": {
+        "molap": [
+          0.112,
+          0.048
+        ],
+        "pandas": [
+          2.276,
+          2.252
+        ],
+        "polars": [
+          0.418,
+          0.411
+        ],
+        "duckdb": [
+          2.236,
+          2.202
+        ],
+        "datatable": [
+          0.293,
+          0.263
+        ]
+      }
+    },
+    {
+      "name": "ewm mean span 20 by id",
+      "level": "basic",
+      "out_rows": 10000000,
+      "times": {
+        "molap": [
+          0.044,
+          0.019
+        ],
+        "pandas": [
+          1.151,
+          1.151
+        ],
+        "polars": [
+          0.158,
+          0.159
+        ],
+        "datatable": [
+          0.27,
+          0.26
+        ]
+      },
+      "errors": {
+        "duckdb": "not supported: DuckDB has no exponentially weighted mean"
+      }
+    },
+    {
+      "name": "resample 1 hour ohlcv by id",
+      "level": "basic",
+      "out_rows": 72300,
+      "times": {
+        "molap": [
+          0.127,
+          0.034
+        ],
+        "pandas": [
+          0.349,
+          0.334
+        ],
+        "polars": [
+          0.408,
+          0.403
+        ],
+        "duckdb": [
+          0.037,
+          0.032
+        ],
+        "datatable": [
+          0.188,
+          0.184
+        ]
+      }
+    },
+    {
+      "name": "asof join quotes by id",
+      "level": "basic",
+      "out_rows": 10000000,
+      "times": {
+        "molap": [
+          0.098,
+          0.021
+        ],
+        "pandas": [
+          0.235,
+          0.221
+        ],
+        "polars": [
+          0.063,
+          0.056
+        ],
+        "duckdb": [
+          0.218,
+          0.207
+        ],
+        "datatable": [
+          1.167,
+          1.13
+        ]
+      }
+    }
+  ]
+}

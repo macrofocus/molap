@@ -1,0 +1,59 @@
+operation,polars_ms,polars_note
+build from columns,12.6319,
+build from objects,247.9928,
+sum of a column,0.1025,
+sum of a column (both cached),0.1123,Polars caches nothing
+"mean, min and max of a column",0.4853,
+read every cell of a column (by key),51.3888,Python loop over the NumPy array
+read every cell (row-wise df[r][c]),792.0703,"df[r, c]"
+filter value > 0.5 (row predicate),205.9192,map_rows
+filter value > 0.5 (column predicate),1.6479,
+"filter (column predicate), then copy",1.3270,filter copies already
+sort by value,13.5774,
+"sort by value, then copy (toColumnStore)",13.6365,sort copies already
+sort by category (strings),32.4571,stable
+"sort by category, value descending",38.7612,
+"group by category, sum value",7.2222,
+"group by category: sum, mean, count",7.6943,
+"group by category and qty, sum value",10.2844,
+group by again (MOLAP views cached),7.2828,Polars computes again
+distinct categories,4.9747,"keep first, in order (as MOLAP and pandas)"
+inner join on category (rows),5.9473,
+"inner join on category, then copy",5.9334,join copies already
+"inner join on category, sum a joined column",5.9820,
+"add value * qty (row lambda), sum it",229.6649,map_rows
+"add value * qty (column expression), sum it",1.4109,
+describe,7.0828,
+value counts of category,12.5428,
+pivot counts category × qty,18.7113,
+"left join on category, sum a joined column",6.4625,
+semi join (filterJoin) on half the categories,3.8668,
+anti join (excludeJoin) on half the categories,4.0105,
+join with a condition (10000 rows × 100 ranges),1.3621,join_where
+"sort by category ascending, value descending",35.2660,
+"update where value > 0.5, sum it",1.2900,when/then/otherwise
+"convert qty to Double, sum it",1.3114,
+gather value and qty into rows,9.4890,unpivot
+median of a column,0.6500,
+standard deviation of a column,0.6704,
+group by category: median value,5.9219,
+group by category: std value,5.9492,
+group by category: first row of each,5.3678,
+group by category: row of the smallest value,6.5739,all().get(arg_min())
+pivot matches category × qty,19.3571,
+"group by category: sort within, first row",6.8987,all().sort_by().first()
+sum across value and qty per row (rowSum),2.1437,
+cumulative sum of value,4.8315,
+correlation of value and qty,5.5385,
+"shuffle, then copy",6.7444,
+"concat with itself, then copy",4.6427,rechunk=True (a copy)
+parse 200000 decimals from strings,3.6083,
+"edit a cell, read filter + group + sort again",16.5238,
+"parse CSV (200000 rows, 6 MB)",4.2225,
+write CSV (200000 rows),4.6615,
+write JSON (200000 rows),29.6503,
+"many keys: group by user, sum value",12.3648,
+many keys: distinct users,25.0943,
+many keys: sort by user,28.5985,
+many keys: inner join on user,5.2533,
+retained heap (MB),29.0000,estimated_size()

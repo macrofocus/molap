@@ -1,0 +1,832 @@
+# MOLAP: the data frame library, for coding agents
+
+> MOLAP by Macrofocus is a data frame library for Kotlin Multiplatform (JVM, JS, Wasm), whose operations return live views. This file has what an assistant needs to write code with it: installation, the modules, the rules that differ from other data frame libraries, and an example of each family of operations. The examples are taken from MOLAP's tests, so they compile and run.
+
+The version of this file is {molap-version}. The guide is at https://www.molap.org/documentation/, the API reference at https://www.molap.org/documentation/api/.
+
+## Which route
+
+| The application | Use | Available |
+|---|---|---|
+| Kotlin on the JVM, in the browser or on Node.js (Kotlin/JS), in Wasm, or native | `org.molap:molap` and its modules | On Maven Central |
+| Java, Scala | The same, the JVM artifacts (`molap-jvm`, `molap-csv-jvm`) | On Maven Central |
+| JavaScript, TypeScript | The package `@macrofocus/molap` (`npm install @macrofocus/molap`) | On npm |
+| Python | The package `molap` | Not on PyPI yet |
+| R, C#, Dart, Elixir, Rust, Swift | A binding over the C library `libmolap` | Not on their registries yet |
+
+Do not write `pip install molap`, `cargo add molap` or their like: these packages are not published. Kotlin/Native artifacts are published for `molap`, `molap-csv` and `molap-graphfiles` (iOS, macOS arm64, Linux, Windows) and, for iOS only, `molap-geojson`, `molap-shapefile` and `molap-raster`; the other modules are not for native targets, so put them in `jvmMain`, `jsMain` or `wasmJsMain`, not in `commonMain`, of a project that has one. MOLAP is open source under the Apache License 2.0: https://github.com/macrofocus/molap.
+
+## Installation
+
+Gradle, in Kotlin Multiplatform (in a JVM project the dependencies go into `dependencies { }`):
+
+```kotlin
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("org.molap:molap:{molap-version}")
+            implementation("org.molap:molap-csv:{molap-version}")      // to read CSV
+        }
+    }
+}
+```
+
+Maven, for Java:
+
+```xml
+<dependencies>
+  <dependency>
+    <groupId>org.molap</groupId>
+    <artifactId>molap-jvm</artifactId>
+    <version>{molap-version}</version>
+  </dependency>
+  <dependency>
+    <groupId>org.molap</groupId>
+    <artifactId>molap-csv-jvm</artifactId>
+    <version>{molap-version}</version>
+  </dependency>
+</dependencies>
+```
+
+Java 17 or later is needed on the JVM.
+
+### Modules
+
+All in the group `org.molap`, with the same version.
+
+| Module | Has | Platforms |
+|---|---|---|
+| `molap` | Frames, operations, expressions, SQL, OLAP cube, crossfilter, networks, spatial operations; JSON, Parquet, GeoParquet, writing CSV | JVM, JS, Wasm, native |
+| `molap-csv` | `DataFrame.readCsv` | JVM, JS, Wasm, native |
+| `molap-excel` | Reading xls, xlsx, ods; writing xlsx (JVM) | JVM, Wasm |
+| `molap-geojson` | GeoJSON (files on the JVM) | JVM, JS, Wasm, iOS |
+| `molap-graphfiles` | Networks from and to GraphML, GEXF, Pajek and GML (files on the JVM) | JVM, JS, Wasm, native |
+| `molap-shapefile` | Shapefiles | JVM, JS, Wasm, iOS |
+| `molap-raster` | Zarr, GeoTIFF, NetCDF (JVM) | JVM, JS, Wasm, iOS |
+| `molap-arrow` | Reading Arrow IPC and Feather | JVM |
+| `molap-jdbc`, `molap-jdbc-<vendor>` | Reading databases; vendors: `postgresql`, `mysql`, `sqlserver`, `sqlite`, `oracle`, `db2`, `duckdb`, `clickhouse`, `snowflake`, `bigquery`, `databricks`, `redshift`, `trino`, `hive` | JVM |
+| `molap-ksp` | The KSP processor of typed schemas | JVM (build) |
+| `molap-jupyter` | Kotlin notebooks | JVM |
+
+### Imports
+
+The operations are extension functions, so they need an import. `import org.molap.dataframe.*` covers the frames and nearly every operation. The others:
+
+| Functions | Import |
+|---|---|
+| `readCsv`, `toCsv`, `writeCsv` | `org.molap.csv.*` |
+| `readJson`, `toJson`, `writeJson` | `org.molap.json.*` |
+| `readParquet`, `writeParquet` | `org.molap.parquet.*` |
+| `readExcel`, `writeExcel` | `org.molap.excel.*` |
+| `readArrowFile`, `readArrowStream`, `readFeather` | `org.molap.arrow.*` |
+| `DatabaseSource`, `JdbcConnections`, `read` | `org.molap.jdbc.*` |
+| `sql`, `SqlContext`, `SqlException` | `org.molap.sql.*` |
+| `ExpressionCalculatedColumn`, `ExpressionParser` | `org.molap.expression.*` |
+| `SubsetDataFrame`, `DefaultReducer`, `SumReducer` | `org.molap.subset.*` |
+| `networkOf`, `networkOfLinks`, `hierarchy`, `MissingNodes` | `org.molap.network.*` |
+| `graph`, `Graph`, `Direction`, `IntegrityException`, `ExperimentalGraphApi` | `org.molap.graph.*` |
+| `aggregate`, `drillDown`, `slice` and the other functions of the OLAP cube | Members, no import; `getCount` and `getMean` are in `org.molap.dataframe.*` |
+| `SpatialPredicate`, `JoinType`, `OverlayHow`, `RankMethod`, `Keep` | `org.molap.dataframe.*` |
+| `BasicAutoConverter` (needed from Java) | `org.molap.convert.BasicAutoConverter` |
+| `Raster`, `zonal`, `valuesAt`, ... | `org.molap.raster.*` |
+| `Geometry`, `WKTReader` | `org.macrofocus.kts.geom.Geometry`, `org.macrofocus.kts.io.WKTReader` |
+
+### A complete program
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/CompleteProgram.kt[tag=complete]
+```
+
+## What to know before writing code
+
+- A frame is a `DataFrame<Row, Column, Value>`: a cell is read by a **row key** and a column key, `df.getValueAt(rowKey, "city")`. The rows of a file are keyed by their number.
+- **Row keys stay with their rows.** After a filter or a sort, `getValueAt(0, ...)` reads the row whose key is 0, which may not be the first one, or may be gone. Iterate over `df.rows()`, or get the key at a position with `df.getRowKey(position)`.
+- **What becomes of the order of the rows:** sorts are stable. An inner or a left join keeps the order of the rows of the left frame. The operations within groups that keep every row (`over`, and `cumSum`, `shift`, `rolling` of a `groupBy`) leave the rows where they are. An aggregation has a row per group, in the order the groups first appear.
+- **What becomes of the row keys:** filters, sorts and computed columns keep them. Joins, aggregations, pivots and SQL number their rows from 0, and so does each group given by `groupBy(...).forEach` or `groups()`: do not match those rows with the source by their key.
+- **Operations return views, not copies.** A filter, a sort or a group-by is computed again when its source changes. `toColumnStore()` makes an independent copy; `cache()` keeps the values of a view that is read often.
+- Frames read from files cannot be edited: wrap a column store in `MutableColumnStoreDataFrame` to set cells.
+- In a row lambda, `it["city"]` is an `Any?`. Read numbers with `it.double("price")` and `it.int("units")`, which do not box them.
+- Prefer whole-column operations to row lambdas on large frames: `filter("units >= 5")`, `filterDouble`, `add("revenue", "units * price")`, `addComputed`.
+- An operation that adds a column names it with `into = "..."`. Without it the operation may replace the column.
+- The sum of an `Int` column in a group-by is a `Long`; `df.sum("units")` of a whole frame is a `Double`.
+- ISO dates in a CSV file stay text: convert them (see Time series), or use the date functions of expressions, which take ISO text.
+- A missing value is `null`. `NaN` is a number: `dropNulls` keeps it, `dropNA` drops both.
+- Joins fail when both frames have a column of the same name that is not a key: give `suffixes` or `onCollision`.
+- In expressions and SQL, `/` between two integers is an integer division: write `units * 1.0 / n`. Text is in single quotes. In expressions, names with spaces go in brackets (`[unit price]`); in SQL, in double quotes.
+
+The examples use `sales`, a frame read from the file below. They come from tests, where `Data.sales()` is that frame and `Data.salesCsv` the text of the file: in an application, write `DataFrame.readCsv(text)` in their place.
+
+```csv
+include::{samplesdir}/molap/examples/kotlin/src/test/resources/sales.csv[]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Concepts.kt[tag=keys]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=keys-kept]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Concepts.kt[tag=live-views]
+```
+
+## Creating frames
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/CreatingFrames.kt[tag=from-values]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/CreatingFrames.kt[tag=from-columns]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/CreatingFrames.kt[tag=builder]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/CreatingFrames.kt[tag=from-objects]
+```
+
+## Reading and writing
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ReadingWriting.kt[tag=csv]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ReadingWriting.kt[tag=json]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ReadingWriting.kt[tag=parquet]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ReadingWriting.kt[tag=excel]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ReadingWriting.kt[tag=arrow]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ReadingWriting.kt[tag=jdbc]
+```
+
+## Selecting and filtering
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=select-columns]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=rows]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=filter]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=filter-column]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=xs]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=duplicates]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/SelectingFiltering.kt[tag=top-k]
+```
+
+A condition can be an expression in text, evaluated over whole columns:
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Expressions.kt[tag=sql-forms]
+```
+
+## Expressions
+
+The language of `filter(text)`, `add(column, text)` and calculated columns. Function names are case-insensitive; keywords are in upper or lower case.
+
+- Operators, from the lowest precedence: `OR`, `XOR`, `AND`, `=` `==` `!=` `<>`, `<` `>` `<=` `>=`, `+` `-` `%`, `*` `/` `^`, unary `-` `NOT`. `%` has the precedence of `+`: use parentheses.
+- Conditions: `IF test THEN x ELSE y`, `CASE WHEN test THEN x ELSE y END`, `IN (...)`, `BETWEEN a AND b`, `IS NULL`, `LIKE`, `ILIKE`.
+- Text: `UPPER`, `LOWER`, `LEFT`, `RIGHT`, `SUBSTRING`, `LENGTH`, `TRIM`, `REPLACE`, `CONTAINS`, `STARTS_WITH`, `ENDS_WITH`, `REGEXP_MATCHES`, `REGEXP_REPLACE`, `REGEXP_EXTRACT`, `SPLIT_PART`, `CONCAT`; `+` also concatenates.
+- Numbers: `ABS`, `ROUND`, `FLOOR`, `CEIL`, `TRUNC`, `SQRT`, `POWER`, `EXP`, `LN`, `LOG10`, `MIN`, `MAX`, `CLIP`, `SIGN`, `IS_NAN`, `TO_NUMBER` (of a text; null if it is no number).
+- Nulls: `COALESCE`, `NULLIF`, `GREATEST`, `LEAST` (of what is not null; `MAX` and `MIN` are null if one is), `IS_TRUE`, `IS_FALSE` (never null).
+- Dates: `YEAR`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `WEEKDAY`, `HOUR`, `MINUTE`, `SECOND`, `DATE_TRUNC(unit, t)`, `DATE_DIFF(unit, from, to)`, `TO_DATE`, `TO_DATETIME`.
+- `ROW()` is the position of the row, from 0.
+
+The whole list: https://www.molap.org/documentation/expressions/
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Expressions.kt[tag=text-dates]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Expressions.kt[tag=expression-columns]
+```
+
+## Computed columns
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ComputedColumns.kt[tag=add-lambda]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ComputedColumns.kt[tag=add-several]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ComputedColumns.kt[tag=add-computed]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/ComputedColumns.kt[tag=insert-replace]
+```
+
+## Sorting
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Sorting.kt[tag=sort-by]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Sorting.kt[tag=sort-dsl]
+```
+
+## Grouping and window functions
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Grouping.kt[tag=group-sum]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Grouping.kt[tag=group-aggregate]
+```
+
+Aggregations of `aggregate { }`: `sum`, `mean`, `min`, `max`, `median`, `std`, `variance`, `first`, `last`, `count`, `countDistinct`, `nUnique`, `product`, `skew`, `kurtosis`, `corr`, `custom`, and `percentile(column, p, into)` with p from 0 to 100 or `quantile(column, q, into)` with q from 0 to 1, both interpolated linearly.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Grouping.kt[tag=group-keys]
+```
+
+`first()`, `last()`, `head(n)`, `minBy` and `maxBy` give whole rows of the source, with all its columns:
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Grouping.kt[tag=groups]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Grouping.kt[tag=over]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Grouping.kt[tag=group-top-k]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Grouping.kt[tag=group-custom]
+```
+
+## Joins
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Joins.kt[tag=cantons]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Joins.kt[tag=inner-left]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Joins.kt[tag=semi-anti]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Joins.kt[tag=collisions]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Joins.kt[tag=join-with]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Joins.kt[tag=merge-asof]
+```
+
+Keys of other names: `join(other, JoinType.LEFT) { "customer" match "id" }`.
+
+## Reshaping
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Reshaping.kt[tag=pivot]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Reshaping.kt[tag=gather]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Reshaping.kt[tag=explode]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Reshaping.kt[tag=split-merge]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Reshaping.kt[tag=transpose-concat]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Reshaping.kt[tag=to-dummies]
+```
+
+## SQL
+
+`SELECT` over frames, translated to MOLAP's operations. Supported: `WITH`, `WITH RECURSIVE` (stopped with an error after 100,000 steps, 50 million rows or about 1 GB of values; `UNION` leaves out the rows that are there already), joins on equalities, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `UNION`, `EXCEPT`, `INTERSECT`, `CASE`, `CAST`. The functions of the expression language work in it, such as `DATE_TRUNC('week', date)`, which gives text for a text. `FROM` also takes the table functions of networks and hierarchies below. Not supported: window functions (`OVER`), subqueries in expressions, `ROLLUP`, `CUBE`, statements other than `SELECT`. An error is an `SqlException` that says where in the query it is.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Sql.kt[tag=sql-query]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Sql.kt[tag=sql-context]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Sql.kt[tag=sql-join]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Sql.kt[tag=sql-networks]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Sql.kt[tag=sql-recursive]
+```
+
+Table functions (experimental, new in 2027.1.0). Optional arguments come after the others, by name: `weight => 'passengers'`. Those of the nodes give a row for each, with its key in `node`; with `nodes => airports, key => 'iata'` the rows of that table with all their columns.
+
+| Function | Optional arguments | Columns |
+|---|---|---|
+| `components(links, 'from', 'to')`, `strong_components(…)` | `nodes`, `key` | `component` |
+| `degrees(links, 'from', 'to')` | `directed`, `nodes`, `key` | `degree`, `in_degree`, `out_degree`, `neighbors` |
+| `distances(links, 'from', 'to', start)` | `length`, `directed`, `nodes`, `key` | `distance` |
+| `pagerank(links, 'from', 'to')` | `weight`, `directed`, `damping`, `nodes`, `key` | `rank` |
+| `centrality(links, 'from', 'to')` | `length`, `directed`, `samples`, `nodes`, `key` | `betweenness`, `closeness` |
+| `cores(links, 'from', 'to')` | `nodes`, `key` | `core` |
+| `clustering(links, 'from', 'to')` | `nodes`, `key` | `triangles`, `clustering` |
+| `communities(links, 'from', 'to')` | `weight`, `resolution`, `nodes`, `key` | `community` |
+| `louvain(links, 'from', 'to')` | `weight`, `nodes`, `key` | `community` |
+| `topological_order(links, 'from', 'to')` | `nodes`, `key` | `position` |
+| `quantities(links, 'from', 'to', of, 'quantity')` | `nodes`, `key` | `quantity` |
+| `shortest_path(links, 'from', 'to', start, end)` | `length`, `directed` | those of the links |
+| `hierarchy(rows, 'id', 'parent')` | `name`, `separator` | those of the rows, `level`, `root`, `leaf`, `descendants`, `path` |
+| `descendants(rows, 'id', 'parent')` | `include_self` | `ancestor`, `descendant`, `levels` |
+
+## Missing values
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/MissingValues.kt[tag=data]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/MissingValues.kt[tag=drop]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/MissingValues.kt[tag=fill]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/MissingValues.kt[tag=fill-strategies]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/MissingValues.kt[tag=fill-groups]
+```
+
+`fillForward` takes the last known value before, `fillBackward` the next one after; both replace the column unless given `into`, and leave a null that has no such value.
+
+`withZero()` puts an `Int` 0 whatever the class of the column: in a `Double` column use `withValue(0.0)`.
+
+## Time series
+
+On `LocalDate`, `LocalDateTime` and `Instant` of kotlinx-datetime.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=data]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=parse-dates]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=shift-diff]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=rolling]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=rolling-time]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=ewm]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=resample]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=group-by-dynamic]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=upsample]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=group-windows]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TimeSeries.kt[tag=offsets]
+```
+
+## Statistics
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Statistics.kt[tag=column-statistics]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Statistics.kt[tag=describe]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Statistics.kt[tag=value-counts]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Statistics.kt[tag=corr]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Statistics.kt[tag=rank-methods]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Statistics.kt[tag=cumulative]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Statistics.kt[tag=cut-clip]
+```
+
+## OLAP cube
+
+For aggregations that are drilled into, sliced and pivoted interactively: each level is computed once and cached. For one aggregation, `groupBy` is simpler.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/OlapCube.kt[tag=cube]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/OlapCube.kt[tag=cube-read]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/OlapCube.kt[tag=slice-dice]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/OlapCube.kt[tag=cube-pivot]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/OlapCube.kt[tag=cube-named]
+```
+
+## Crossfilter
+
+For linked charts: each chart is a dimension, and shows the rows that the filters of the others keep.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Crossfilter.kt[tag=dimensions]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Crossfilter.kt[tag=groups]
+```
+
+`filterRange(from, to)` includes both ends. `bins` is an `Iterable` that may be null, not a `List` (`bins!!.toList()`), its elements are `Any?` (`it.toString()` for text), and it lists every bin, those without a row too. `getValue(bin)` is a `Double`.
+
+## Networks and graphs
+
+A network is a table of nodes and a table of links that fit together; `network.graph` is a lazy view of its structure. New in 2027.1.0, experimental: `@OptIn(ExperimentalGraphApi::class)`.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=data]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=measures]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=integrity]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=filters]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=groups]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=graph]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=links-alone]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=routes]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=paths]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=importance]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=orders]
+```
+
+`length` is a distance and `weight` a strength: a path never uses the `weight` of the network, so give `length`, and convert a strength (1 / weight) yourself. In `nodes { }` there are `degree`, `neighbors`, `strength`, `components`, `strongComponents`, `distance`, `pageRank`, `betweenness`, `closeness`, `cores`, `triangles`, `clustering`, `communities` (Leiden, with a `resolution`), `louvain`, `topologicalOrder` and `longestWay`; in `links { }`, `betweenness`. Each takes `into`. The graph has them with node numbers and arrays: `degrees()`, `neighborCounts()`, `strengths(weights)`, `components()`, `strongComponents()`, `distances(start)`, `hops(start)`, `shortestPath(start, end)`, `pageRank().ranks`, `centrality()` (`betweenness`, `linkBetweenness`, `closeness`, `diameter`), `cores()`, `triangles()`, `clustering()`, `communities().groups`, `louvain().groups`, `modularity(groups)`, `topologicalOrder()`, `criticalPath()` and `summary()`; `centralityComputation()` goes on in steps. The ends of `longestWay` are in `nodes { }` only. `betweenness` and `closeness` take time in proportion to nodes × links: give `samples` for large networks. There is no spanning tree, maximum flow or drawing. `degrees()`, `components()` and `strengths(weights)` give an array by the number of the node. A link is the position of its row: `network.links.readValues(column)[link]`, never `getValueAt(link, ...)`, whose row keys a filter keeps. `networkOfLinks(links, from, to, key)` makes a network without a table of nodes. A link from a node to itself is left out of the measures, and a row with an empty end is no link. An edit of a table that breaks the network throws `IntegrityException` at the next read, not at the edit.
+
+Files, with the module `molap-graphfiles` and `import org.molap.graphfiles.*`: `readGraphml`, `readGexf`, `readPajek` and `readGml` take a text or bytes and give a `GraphFile` with `nodes` (key `Id`), `links` (`Source`, `Target`), `isDirected`, `weight` and `network()`; `network.toGraphml()`, `toGexf()`, `toPajek()` and `toGml()` give a text. On the JVM `readGraphFile(file)` and `network.writeGraphFile(file)` go by the extension.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Networks.kt[tag=files]
+```
+
+## Hierarchies
+
+A table whose rows name the row above them. New in 2027.1.0, experimental: `@OptIn(ExperimentalGraphApi::class)`, `import org.molap.network.hierarchy`.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Hierarchies.kt[tag=data]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Hierarchies.kt[tag=roll-up]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Hierarchies.kt[tag=places]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Hierarchies.kt[tag=integrity]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Hierarchies.kt[tag=parts]
+```
+
+`rollUp` takes the aggregations of `groupBy(...).aggregate { }` and keeps all the rows and columns, so every aggregation needs an `into` that is no column yet. `level` is 0 at the top. With several parents per row, make a network with the links from the whole to the part, and use `network.rollUp` and `network.quantities`; a hierarchy has one parent per row. Only `sum` works with a `quantity`, which `rollUp` needs to be given, whatever the `weight` of the network. A cycle throws `IntegrityException`.
+
+## Spatial
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Spatial.kt[tag=data]
+```
+
+The geometry column has the same name in both frames, or is given for the other as `rightOn`. The result has the columns of both, without the geometry of the other, its rows in the order of the first frame, numbered from 0.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Spatial.kt[tag=sjoin]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Spatial.kt[tag=sjoin-nearest]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Spatial.kt[tag=to-crs]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Spatial.kt[tag=area-buffer]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Spatial.kt[tag=dissolve-overlay]
+```
+
+## Rasters
+
+The functions that read a raster suspend: call them from a coroutine, or within `runBlocking` on the JVM.
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Rasters.kt[tag=open]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Rasters.kt[tag=formats]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Rasters.kt[tag=read]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Rasters.kt[tag=places]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Rasters.kt[tag=zonal]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Rasters.kt[tag=points]
+```
+
+## Typed schemas
+
+With the KSP plugin and `ksp("org.molap:molap-ksp:{molap-version}")`:
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TypedSchemas.kt[tag=schema]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TypedSchemas.kt[tag=cast]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/TypedSchemas.kt[tag=to-list]
+```
+
+## Performance
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Performance.kt[tag=column-store]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Performance.kt[tag=whole-columns]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Performance.kt[tag=unboxed]
+```
+
+```kotlin
+include::{samplesdir}/molap/examples/kotlin/src/test/kotlin/org/molap/examples/Performance.kt[tag=cache]
+```
+
+## Java
+
+A top-level or extension function of the file `groupBy.kt` is a static method of the class `GroupByKt`, the receiver being the first argument. Default arguments are not visible: pass every one. A block that returns nothing in Kotlin returns `Unit.INSTANCE`. An extension of a companion, such as `DataFrame.readCsv`, takes `DataFrame.Companion` first. `row.double(...)` and `row.int(...)` are Java keywords and cannot be called: write `((Number) row.get("units")).doubleValue()`.
+
+| Functions | Class |
+|---|---|
+| `dataFrameOf` | `org.molap.dataframe.ConstructionKt` |
+| `columnStoreOf`, `toColumnStore` | `org.molap.dataframe.ColumnStoreDataFrameKt` |
+| `dataColumnOf`, `intColumnOf`, `doubleColumnOf` | `org.molap.dataframe.DataColumnKt` |
+| `filter`, `filterDouble`, `select`, `remove`, `rename`, `head`, `sortBy`, `sortByDescending`, `add`, `innerJoin`, `leftJoin` | `org.molap.dataframe.OperationsKt` |
+| `groupBy` | `org.molap.dataframe.GroupByKt` |
+| `readValues`, `sum`, `mean`, `median` of a column | `org.molap.dataframe.ColumnSliceKt` |
+| `describe`, `valueCounts`, `corr`, `rank`, `cumSum` | `org.molap.dataframe.DescribeKt` |
+| `pivot`, `gather`, `explode`, `split`, `transpose` | `org.molap.dataframe.ReshapeKt` |
+| `update`, `fillNulls`, `dropNulls`, `convert` | `org.molap.dataframe.UpdatesKt` |
+| `readCsv` | `org.molap.csv.ReadCsvKt` |
+| `toCsv` | `org.molap.csv.WriteCsvColumnsKt` |
+| `toJson`, `readJson` | `org.molap.json.ColumnStoreJsonKt` |
+
+A complete program:
+
+```java
+include::{samplesdir}/molap/examples/java/src/test/java/org/molap/examples/CompleteProgram.java[tag=complete]
+}
+```
+
+The other examples need `import kotlin.Pair;` where they pass one, and the same imports as this program.
+
+```java
+include::{samplesdir}/molap/examples/java/src/test/java/org/molap/examples/ReadingWriting.java[tag=from-csv]
+```
+
+```java
+include::{samplesdir}/molap/examples/java/src/test/java/org/molap/examples/Filtering.java[tag=filter]
+```
+
+```java
+include::{samplesdir}/molap/examples/java/src/test/java/org/molap/examples/Grouping.java[tag=group-by-aggregate]
+```
+
+```java
+include::{samplesdir}/molap/examples/java/src/test/java/org/molap/examples/Joins.java[tag=left-join]
+```
+
+More, with what is awkward from Java: https://www.molap.org/documentation/java/
+
+## Scala
+
+The same static methods as from Java:
+
+```scala
+include::{samplesdir}/molap/examples/scala/src/test/scala/org/molap/examples/Grouping.scala[tag=group-aggregate]
+```
+
+More: https://www.molap.org/documentation/scala/
+
+## The other languages
+
+Only the package for JavaScript and TypeScript is published (see Which route): code for the others runs only where they were built from the repository. They share one smaller API: filters and computed columns are expressions in text, aggregations are texts such as `mean(price) as average price`, and every operation returns a new frame. The OLAP cube, crossfilter, time series, spatial operations, rasters and live views are in the Kotlin API only.
+
+JavaScript and TypeScript (https://www.molap.org/documentation/javascript/, https://www.molap.org/documentation/typescript/), with `import { readCsv } from '@macrofocus/molap'`:
+
+```javascript
+include::{samplesdir}/molap/examples/javascript/creating-frames.test.mjs[tag=from-csv]
+```
+
+```javascript
+include::{samplesdir}/molap/examples/javascript/grouping.test.mjs[tag=group-aggregate]
+```
+
+Python (https://www.molap.org/documentation/python/), with `import molap`:
+
+```python
+include::{samplesdir}/molap/examples/python/creating_frames.py[tag=from-csv]
+```
+
+```python
+include::{samplesdir}/molap/examples/python/selecting_filtering.py[tag=filter]
+```
+
+```python
+include::{samplesdir}/molap/examples/python/grouping.py[tag=group-aggregate]
+```
+
+R (https://www.molap.org/documentation/r/):
+
+```r
+include::{samplesdir}/molap/examples/r/grouping.R[tag=group-aggregate]
+```
+
+C# (https://www.molap.org/documentation/csharp/):
+
+```csharp
+include::{samplesdir}/molap/examples/csharp/Grouping.cs[tag=group-aggregate]
+```
+
+Dart (https://www.molap.org/documentation/dart/):
+
+```dart
+include::{samplesdir}/molap/examples/dart/test/grouping_test.dart[tag=group-aggregate]
+```
+
+Elixir (https://www.molap.org/documentation/elixir/):
+
+```elixir
+include::{samplesdir}/molap/examples/elixir/test/grouping_test.exs[tag=group-aggregate]
+```
+
+Rust (https://www.molap.org/documentation/rust/):
+
+```rust
+include::{samplesdir}/molap/examples/rust/tests/grouping.rs[tag=group-aggregate]
+```
+
+Swift (https://www.molap.org/documentation/swift/):
+
+```swift
+include::{samplesdir}/molap/examples/swift/MOLAPExamples/Tests/MOLAPExamples/Grouping.swift[tag=group-aggregate]
+```

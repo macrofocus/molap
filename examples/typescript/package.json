@@ -1,0 +1,17 @@
+{
+  "name": "molap-examples-typescript",
+  "private": true,
+  "type": "module",
+  "description": "The TypeScript examples of the MOLAP website: each between // region <name> and // endregion, type-checked by tsc (strict) and run by node:test.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit && node --test"
+  },
+  "dependencies": {
+    "@macrofocus/molap": "file:../../api/build/dist/js/productionLibrary"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.0"
+  }
+}

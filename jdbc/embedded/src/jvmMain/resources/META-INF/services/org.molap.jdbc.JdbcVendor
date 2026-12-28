@@ -1,0 +1,3 @@
+org.molap.jdbc.embedded.H2Vendor
+org.molap.jdbc.embedded.HsqldbVendor
+org.molap.jdbc.embedded.DerbyVendor

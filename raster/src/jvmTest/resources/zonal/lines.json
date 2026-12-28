@@ -1,0 +1,135 @@
+{
+ "europe.tif": {
+  "lines": {
+   "across the edge": "LINESTRING (14.5 45.5, 17.5 46.5)",
+   "along a column": "LINESTRING (6.6 43.1, 6.6 49.9)",
+   "along a row": "LINESTRING (5.1 47.1, 9.9 47.1)",
+   "back into a cell": "LINESTRING (10.1 45.1, 10.4 45.13, 10.1 45.16)",
+   "diagonal": "LINESTRING (4.3 46.1, 8.9 46.7, 6.1 49.6)",
+   "inside a cell": "LINESTRING (7.03 47.03, 7.2 47.2)",
+   "multilinestring": "MULTILINESTRING ((4.6 49.1, 5.3 49.8), (13.1 42.3, 15.7 44.9))",
+   "outside": "LINESTRING (20 30, 21 31)",
+   "through the cell without value": "LINESTRING (4.6 49.1, 5.9 49.2)"
+  },
+  "statistics": {
+   "across the edge": {
+    "area": 129127.91275372753,
+    "count": 6.0,
+    "crossed": 6,
+    "max": 30.0,
+    "mean": 28.209218495800865,
+    "min": 26.25,
+    "stdev": 1.3187992091669178,
+    "sum": 169.25
+   },
+   "along a column": {
+    "area": 756972.5373942599,
+    "count": 28.0,
+    "crossed": 28,
+    "max": 23.0,
+    "mean": 16.249999999999996,
+    "min": 9.5,
+    "stdev": 3.930929391677358,
+    "sum": 455.0
+   },
+   "along a row": {
+    "area": 363731.8537809361,
+    "count": 20.0,
+    "crossed": 20,
+    "max": 21.25,
+    "mean": 17.812500026605434,
+    "min": 13.75,
+    "stdev": 2.000976332507905,
+    "sum": 357.5
+   },
+   "back into a cell": {
+    "area": 47592.5803702785,
+    "count": 2.0,
+    "crossed": 2,
+    "max": 23.5,
+    "mean": 23.124999987652455,
+    "min": 22.75,
+    "stdev": 0.3749999999999998,
+    "sum": 46.25
+   },
+   "diagonal": {
+    "area": 743400.3485694444,
+    "count": 44.0,
+    "crossed": 44,
+    "max": 22.0,
+    "mean": 16.784091041505185,
+    "min": 11.0,
+    "stdev": 2.830706436421898,
+    "sum": 731.75
+   },
+   "inside a cell": {
+    "area": 22890.73959544935,
+    "count": 1.0,
+    "crossed": 1,
+    "max": 17.5,
+    "mean": 17.5,
+    "min": 17.5,
+    "stdev": 0.0,
+    "sum": 17.5
+   },
+   "multilinestring": {
+    "area": 450291.7300766348,
+    "count": 28.0,
+    "crossed": 28,
+    "max": 34.5,
+    "mean": 27.247576797170264,
+    "min": 8.25,
+    "stdev": 8.634861436358339,
+    "sum": 732.25
+   },
+   "outside": {
+    "area": 0.0,
+    "count": 0.0,
+    "crossed": 0,
+    "max": null,
+    "mean": null,
+    "min": null,
+    "stdev": null,
+    "sum": 0.0
+   },
+   "through the cell without value": {
+    "area": 76975.89584609086,
+    "count": 5.0,
+    "crossed": 6,
+    "max": 13.25,
+    "mean": 11.607104352664674,
+    "min": 9.75,
+    "stdev": 1.5209490619123252,
+    "sum": 57.25
+   }
+  }
+ },
+ "lv95.tif": {
+  "lines": {
+   "bern line": "LINESTRING (7.445 46.935, 7.475 46.952, 7.49 46.94)",
+   "bern multiline": "MULTILINESTRING ((7.44 46.925, 7.49 46.93), (7.46 46.951, 7.4405 46.9405))"
+  },
+  "statistics": {
+   "bern line": {
+    "area": 4424.732447074292,
+    "count": 64.0,
+    "crossed": 64,
+    "max": 942.5,
+    "mean": 759.3897608067082,
+    "min": 612.5,
+    "stdev": 93.69469920418419,
+    "sum": 48783.0
+   },
+   "bern multiline": {
+    "area": 5736.875372425737,
+    "count": 71.0,
+    "crossed": 71,
+    "max": 1163.5,
+    "mean": 988.3524048891587,
+    "min": 607.5,
+    "stdev": 197.88344573522005,
+    "sum": 68616.0
+   }
+  }
+ }
+}

@@ -1,0 +1,21 @@
+# The Python libraries of the db-benchmark (benchmark/db-benchmark/run.sh), at the versions of
+# duckdblabs/db-benchmark's VERSION files where they install.
+[project]
+name = "molap-db-benchmark"
+version = "0"
+requires-python = ">=3.12"
+dependencies = [
+  "pandas==3.1.0",
+  "pyarrow",
+  "polars==2.1.0",
+  "duckdb==2.0.1",
+  "datafusion==55.0.0",
+  "chdb==4.4.0",
+  "pyspark==4.2.1",
+  "dask[dataframe,distributed]==2026.8.0",
+  "psutil",
+  "psycopg[binary]",
+]
+
+[tool.uv]
+package = false

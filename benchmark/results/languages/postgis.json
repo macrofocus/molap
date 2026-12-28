@@ -1,0 +1,96 @@
+{
+  "language": "Kotlin",
+  "library": "PostGIS",
+  "machine": "Apple M1 Ultra, 20 cores, 128 GB, macOS 27.3, JetBrains Runtime 25.0.5.1",
+  "date": "2026-12-24",
+  "rows": 50000,
+  "title": "Geospatial: MOLAP on one thread vs PostGIS",
+  "source": "molap/benchmark/run.sh (postgis_benchmark.py, GeoComparisonBenchmark)",
+  "notes": "50,000 polygons and their points. MOLAP after its warm-up runs on one thread (GEO_BENCHMARK_PROCESSORS=1), as in a browser; molap_parallel_ms is the time on all 20 cores. PostgreSQL 19.0 (Postgres.app), PostGIS 3.7.0, Darwin arm64, 20 processors: the private server of molap/benchmark/db-benchmark/postgres/pg.sh, parallel query on its defaults; reading a file is loading it into a table (shp2pgsql, ogr2ogr), the GiST index built inside the timing of the rectangle query, results that are geometries made into tables (molap/benchmark/postgis_benchmark.py).",
+  "operations": [
+    {
+      "name": "Read GeoJSON",
+      "molap_ms": 470.768,
+      "other_ms": 593.194,
+      "molap_parallel_ms": 398.922
+    },
+    {
+      "name": "Read Shapefile (LV95)",
+      "molap_ms": 15.021,
+      "other_ms": 278.43,
+      "molap_parallel_ms": 16.646
+    },
+    {
+      "name": "Read Shapefile, convert to WGS84",
+      "molap_ms": 164.235,
+      "other_ms": 513.673,
+      "molap_parallel_ms": 159.936
+    },
+    {
+      "name": "Reproject 50,000 polygons LV95 to WGS84",
+      "molap_ms": 152.8,
+      "other_ms": 107.342,
+      "molap_parallel_ms": 13.245
+    },
+    {
+      "name": "Total area",
+      "molap_ms": 0.774,
+      "other_ms": 55.617,
+      "molap_parallel_ms": 1.17
+    },
+    {
+      "name": "Centroids",
+      "molap_ms": 5.435,
+      "other_ms": 29.63,
+      "molap_parallel_ms": 4.801
+    },
+    {
+      "name": "Intersects a rectangle (STRtree)",
+      "molap_ms": 21.641,
+      "other_ms": 70.076,
+      "molap_parallel_ms": 14.191
+    },
+    {
+      "name": "Buffer 10 m, total area",
+      "molap_ms": 402.474,
+      "other_ms": 838.108,
+      "molap_parallel_ms": 84.71
+    },
+    {
+      "name": "Spatial join, points within polygons",
+      "molap_ms": 45.236,
+      "other_ms": 1255.564,
+      "molap_parallel_ms": 37.975
+    },
+    {
+      "name": "Nearest join, 20,000 points to polygons",
+      "molap_ms": 35.803,
+      "other_ms": 543.146,
+      "molap_parallel_ms": 43.437
+    },
+    {
+      "name": "Dissolve 5,000 polygons by canton",
+      "molap_ms": 178.463,
+      "other_ms": 124.915,
+      "molap_parallel_ms": 33.863
+    },
+    {
+      "name": "Overlay 5,000 polygons with a grid of 400 cells",
+      "molap_ms": 56.923,
+      "other_ms": 49.736,
+      "molap_parallel_ms": 74.886
+    },
+    {
+      "name": "Clip 50,000 polygons to a rectangle",
+      "molap_ms": 10.873,
+      "other_ms": 31.784,
+      "molap_parallel_ms": 32.741
+    },
+    {
+      "name": "Write GeoJSON",
+      "molap_ms": 326.859,
+      "other_ms": 148.23,
+      "molap_parallel_ms": 294.661
+    }
+  ]
+}

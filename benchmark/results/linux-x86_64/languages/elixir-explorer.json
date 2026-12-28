@@ -1,0 +1,24 @@
+{
+  "language": "Elixir",
+  "library": "Explorer",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "Elixir: MOLAP vs Explorer",
+  "source": "molap/benchmark/languages/elixir (MIX_ENV=prod mix run bench.exs)",
+  "notes": "Elixir 1.20.5 on Erlang/OTP 29 (112 schedulers); MOLAP 2026.0.22 through its C library (libmolap, Kotlin/Native, linuxX64) and the Elixir binding (molap/bindings/elixir, a NIF on the dirty CPU schedulers); Explorer 0.13.0 (its precompiled Polars NIF, eager data frames) on its defaults, Polars on all cores. Median of 5 runs after 2 warm-ups, wall clock measured in Elixir, the cost of crossing into the NIFs included. Every result materialised (MOLAP's views with collect; Explorer's eager frames are) and checked against MOLAP's: sizes, sums, the sorted values, the ids of the rows sorted by category, the aggregates of every group, the distinct values and their counts. Sort by category: Explorer with stable: true (Polars' sort is not stable by default), as MOLAP's. Group by, 3 aggregates: sum, mean and size in one summarise. Unique: MOLAP's distinct rows of category, then the column; Explorer's Series.distinct. Value counts: Explorer's Series.frequencies. MOLAP works on several threads at reading and writing CSV, the group-bys, the join, the distinct values and the value counts (from 131,072 rows), and at copying its views into columns; on one core otherwise.",
+  "operations": [
+    { "name": "Read CSV", "molap_ms": 23.0, "other_ms": 18.41 },
+    { "name": "Filter", "molap_ms": 2.11, "other_ms": 2.4 },
+    { "name": "Computed column", "molap_ms": 0.668, "other_ms": 1.17 },
+    { "name": "Sort by value", "molap_ms": 8.94, "other_ms": 11.74 },
+    { "name": "Sort by category", "molap_ms": 5.75, "other_ms": 15.59 },
+    { "name": "Group by, sum", "molap_ms": 1.6, "other_ms": 10.5 },
+    { "name": "Group by, 3 aggregates", "molap_ms": 2.91, "other_ms": 10.1 },
+    { "name": "Join", "molap_ms": 4.03, "other_ms": 5.66 },
+    { "name": "Filter, group by", "molap_ms": 5.96, "other_ms": 8.92 },
+    { "name": "Unique", "molap_ms": 1.05, "other_ms": 8.04 },
+    { "name": "Value counts", "molap_ms": 1.95, "other_ms": 8.21 },
+    { "name": "Write CSV", "molap_ms": 28.49, "other_ms": 25.93 }
+  ]
+}

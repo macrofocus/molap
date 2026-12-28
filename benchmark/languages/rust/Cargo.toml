@@ -1,0 +1,18 @@
+[package]
+name = "molap-benchmark"
+version = "0.1.0"
+edition = "2024"
+description = "The common benchmark of benchmark/languages/README.md in Rust: MOLAP (the molap crate over libmolap) against Polars"
+publish = false
+
+[dependencies]
+molap = { path = "../../../bindings/rust" }
+# for the rpath to libmolap in build.rs (DEP_MOLAP_LIB_DIR)
+molap-sys = { path = "../../../bindings/rust/molap-sys" }
+polars = { version = "0.55", default-features = false, features = ["lazy", "csv", "fmt", "dtype-struct"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
+[workspace]

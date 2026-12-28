@@ -1,0 +1,4 @@
+module CMOLAP [system] {
+    header "../../../../api/include/molap.h"
+    export *
+}

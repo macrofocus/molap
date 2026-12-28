@@ -1,0 +1,3 @@
+org.molap.jdbc.postgresql.PostgreSqlVendor
+org.molap.jdbc.postgresql.CockroachVendor
+org.molap.jdbc.postgresql.GreenplumVendor

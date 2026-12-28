@@ -1,0 +1,180 @@
+{
+  "task": "raster",
+  "data": "R1_2.4e7",
+  "rows": 24000000,
+  "size": "166MB of GeoTIFF",
+  "machine": "2 × Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz, 56 cores (112 threads), 2011 GB, Ubuntu 26.04.1 LTS",
+  "date": "2026-12-25",
+  "source": "molap/benchmark/raster (run.sh)",
+  "notes": "A raster of 24000000 cells of two bands of 32-bit floats in Swiss LV95, some without a value (molap/benchmark/raster/datagen.py), 10,000 zones and 1,000,000 points; each question answered twice (run 1, run 2), its answer materialised and its check values compared. MOLAP on the JVM (openjdk version 25.0.5.1 2026-11-17, -Xms48g -Xmx48g -XX:+UseParallelGC -XX:+AlwaysPreTouch -XX:+UseNUMA), the raster in memory, as terra and xarray; PostGIS in tiles of 200 x 200 cells, on the settings of molap/benchmark/db-benchmark/postgres/pg.sh. Load average (1 min) before → after each solution: MOLAP 10.97→10.49; PostGIS 10.49→6.56; terra 6.56→5.57; rioxarray/xarray 5.57→5.41.",
+  "solutions": [
+    {
+      "id": "molap",
+      "name": "MOLAP",
+      "language": "Kotlin (JVM)",
+      "version": "2026.0.22",
+      "notes": "JVM option -XX:+UseNUMA, the machine having 4 NUMA nodes (2 in each processor); load average 10.97 before, 10.49 after"
+    },
+    {
+      "id": "postgis",
+      "name": "PostGIS",
+      "language": "SQL",
+      "version": "3.7.0",
+      "notes": "the block means by ST_Tile and ST_SummaryStats, ST_Rescale having no average; load average 10.49 before, 6.56 after"
+    },
+    {
+      "id": "terra",
+      "name": "terra",
+      "language": "R",
+      "version": "1.9.67 (exactextractr 0.10.1)",
+      "notes": "the zones by exactextractr; load average 6.56 before, 5.57 after"
+    },
+    {
+      "id": "python",
+      "name": "rioxarray/xarray",
+      "language": "Python",
+      "version": "xarray 2026.12.0; rioxarray 0.25.2; exactextract 0.3.0",
+      "notes": "the zones by exactextract, on band 1 as a GDAL dataset in memory (on the xarray, 5 times slower); load average 5.57 before, 5.41 after"
+    }
+  ],
+  "questions": [
+    {
+      "name": "summary statistics",
+      "level": "basic",
+      "out_rows": 1,
+      "times": {
+        "molap": [
+          0.074,
+          0.012
+        ],
+        "postgis": [
+          0.601,
+          0.577
+        ],
+        "terra": [
+          0.233,
+          0.252
+        ],
+        "python": [
+          0.405,
+          0.406
+        ]
+      }
+    },
+    {
+      "name": "map algebra normalized difference",
+      "level": "basic",
+      "out_rows": 24000000,
+      "times": {
+        "molap": [
+          0.149,
+          0.022
+        ],
+        "postgis": [
+          29.791,
+          29.605
+        ],
+        "terra": [
+          1.595,
+          1.587
+        ],
+        "python": [
+          0.163,
+          0.162
+        ]
+      }
+    },
+    {
+      "name": "reclassify into 5 classes",
+      "level": "basic",
+      "out_rows": 24000000,
+      "times": {
+        "molap": [
+          0.029,
+          0.014
+        ],
+        "postgis": [
+          3.77,
+          3.808
+        ],
+        "terra": [
+          0.415,
+          0.428
+        ],
+        "python": [
+          0.315,
+          0.316
+        ]
+      }
+    },
+    {
+      "name": "block means 10x10",
+      "level": "basic",
+      "out_rows": 240000,
+      "times": {
+        "molap": [
+          0.035,
+          0.004
+        ],
+        "postgis": [
+          5.633,
+          5.619
+        ],
+        "terra": [
+          0.063,
+          0.098
+        ],
+        "python": [
+          0.167,
+          0.168
+        ]
+      }
+    },
+    {
+      "name": "zonal statistics 10k zones",
+      "level": "basic",
+      "out_rows": 10000,
+      "times": {
+        "molap": [
+          0.235,
+          0.042
+        ],
+        "postgis": [
+          5.577,
+          5.62
+        ],
+        "terra": [
+          1.877,
+          1.94
+        ],
+        "python": [
+          2.428,
+          2.361
+        ]
+      }
+    },
+    {
+      "name": "values at 1M points",
+      "level": "basic",
+      "out_rows": 1000000,
+      "times": {
+        "molap": [
+          0.028,
+          0.005
+        ],
+        "postgis": [
+          37.523,
+          36.653
+        ],
+        "terra": [
+          0.102,
+          0.102
+        ],
+        "python": [
+          0.497,
+          0.491
+        ]
+      }
+    }
+  ]
+}

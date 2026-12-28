@@ -1,0 +1,2153 @@
+[[kotlin]]
+== Kotlin
+
+
+[.molap-status]#Available · JVM, JS, Wasm, native#
+
+MOLAP is written in Kotlin, in common code: the same frames and operations run on the JVM and in the browser,
+through Kotlin/JS and Kotlin/Wasm, and natively with Kotlin/Native: on iOS, macOS, Linux and Windows for the core, CSV and
+the files of networks, on iOS for GeoJSON, Shapefiles and rasters. Kotlin is the language the developer guide is written in first; every example of the guide has a Kotlin
+tab.
+
+[[kotlin-install]]
+=== Install
+
+.build.gradle.kts
+[source,kotlin,subs="attributes+"]
+----
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("org.molap:molap:{molap-version}")
+            implementation("org.molap:molap-csv:{molap-version}")
+        }
+    }
+}
+----
+
+[[kotlin-a-first-frame]]
+=== A first frame
+
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-values,indent=0]
+----
+
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-csv,indent=0]
+----
+
+[[kotlin-what-kotlin-adds]]
+=== What Kotlin adds
+
+* _Typed column keys._ `+val price by column<Double?>()+` gives a key whose reads are typed (`+row[price]+`), checked against the column's class at run time.
+* _Selector and sort DSLs._ `+select { numeric() }+`, `+sortBy { "city".asc() and "price".desc() }+`.
+* _Schemas generated with KSP._ `+@ColumnSchema+` interfaces give typed keys and the mapping of rows to objects (see the guide on typed schemas).
+* _One code base for server and browser._ A frame built in common code runs unchanged in a Compose for Web or a Kotlin/JS page; Parquet, Excel, CSV and JSON are read in pure Kotlin there too.
+
+[[kotlin-compared-with]]
+=== Compared with
+
+MOLAP is benchmarked in Kotlin against _Kotlin DataFrame_: see the link:/benchmarks/[Benchmarks] and the
+link:/comparison/[Comparison].
+
+
+[[java]]
+== Java
+
+
+[.molap-status]#Available · JVM#
+
+MOLAP runs in any JVM application: its JVM artifacts are ordinary jars (`+molap-jvm+`, `+molap-csv-jvm+`, …) that need
+the Kotlin standard library and the kotlinx libraries, all resolved by Maven or Gradle. Most guide pages have a Java
+tab next to the Kotlin one.
+
+[[java-install]]
+=== Install
+
+.pom.xml
+[source,xml,subs="attributes+"]
+----
+<dependencies>
+  <dependency>
+    <groupId>org.molap</groupId>
+    <artifactId>molap-jvm</artifactId>
+    <version>{molap-version}</version>
+  </dependency>
+  <dependency>
+    <groupId>org.molap</groupId>
+    <artifactId>molap-csv-jvm</artifactId>
+    <version>{molap-version}</version>
+  </dependency>
+</dependencies>
+----
+
+[[java-calling-kotlin-from-java]]
+=== Calling Kotlin from Java
+
+MOLAP's API is Kotlin, and much of it is made of _extension functions_ — `+df.filter { … }+` in Kotlin. The Kotlin
+compiler turns them into static methods of a class named after the file that declares them, the receiver becoming
+the first argument:
+
+* a top-level or extension function of `+operations.kt+` in package `+org.molap.dataframe+` is a static method of `+org.molap.dataframe.OperationsKt+`, called as `+OperationsKt.filter(df, row -> …)+`;
+* an extension of a companion object, such as `+DataFrame.readCsv(…)+`, takes the companion as its first argument: `+ReadCsvKt.readCsv(DataFrame.Companion, text, …)+`;
+* default arguments are not visible from Java unless a function is annotated `+@JvmOverloads+`: pass every argument;
+* Kotlin lambdas are functional interfaces (`+kotlin.jvm.functions.Function1+`…): a Java lambda fits, and one that returns nothing in Kotlin (`+Unit+`) returns `+Unit.INSTANCE+` in Java;
+* `+KClass+` parameters take `+JvmClassMappingKt.getKotlinClass(Double.class)+`.
+
+[[java-where-the-functions-are]]
+==== Where the functions are
+
+[cols="<1,<1",options="header"]
+|===
+| Functions | Java class
+
+| `+dataFrameOf+` | `+org.molap.dataframe.ConstructionKt+`
+| `+dataColumnOf+`, `+intColumnOf+`, `+doubleColumnOf+` | `+org.molap.dataframe.DataColumnKt+`
+| `+columnStoreOf+`, `+toColumnStore+`, `+materialize+` | `+org.molap.dataframe.ColumnStoreDataFrameKt+`
+| `+filter+`, `+filterDouble+`, `+select+`, `+remove+`, `+head+`, `+tail+`, `+sortBy+`, `+sortByDescending+`, `+add+`, `+innerJoin+`, `+leftJoin+`, `+filterJoin+`, `+excludeJoin+`… | `+org.molap.dataframe.OperationsKt+`
+| `+groupBy+` | `+org.molap.dataframe.GroupByKt+`
+| `+readValues+`, `+sum+`, `+mean+`, `+median+`… of a column | `+org.molap.dataframe.ColumnSliceKt+`
+| `+describe+`, `+valueCounts+`, `+corr+`, `+rank+`, `+cumSum+` | `+org.molap.dataframe.DescribeKt+`
+| `+pivot+`, `+gather+`, `+explode+`, `+split+`, `+merge+`, `+transpose+` | `+org.molap.dataframe.ReshapeKt+`
+| `+update+`, `+fillNulls+`, `+dropNulls+`, `+convert+`, `+parse+` | `+org.molap.dataframe.UpdatesKt+`
+| `+shift+`, `+diff+`, `+rolling+` | `+org.molap.dataframe.WindowKt+`
+| `+resample+` / `+ewm+` / date offsets | `+ResampleKt+` / `+EwmKt+` / `+OffsetsKt+` (in `+org.molap.dataframe+`)
+| `+sjoin+`, `+buffer+`, `+dissolve+` / `+toCrs+` | `+SpatialKt+` / `+ReprojectKt+` (in `+org.molap.dataframe+`)
+| `+readCsv+` (molap-csv) | `+org.molap.csv.ReadCsvKt+`
+| `+toCsv+`, `+writeCsv+` | `+org.molap.csv.WriteCsvColumnsKt+`
+| `+toJson+`, `+readJson+` | `+org.molap.json.ColumnStoreJsonKt+`
+|===
+
+[[java-a-first-example]]
+==== A first example
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-csv,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ReadingWriting.java[tag=from-csv,indent=0]
+----
+====
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=group-aggregate,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Grouping.java[tag=group-by-aggregate,indent=0]
+----
+====
+
+[[java-what-is-awkward-from-java]]
+==== What is awkward from Java
+
+* `+DataRow.double(…)+` and `+DataRow.int(…)+` are named after Java keywords and cannot be called from Java: read `+((Number) row.get("units")).doubleValue()+` instead.
+* Inline functions with reified types (`+dataColumnOf(vararg)+`, `+add+` without a class, `+column<T>()+`) are not callable from Java: use their overloads that take a `+KClass+`.
+* The joins take their key columns as a `+String[]+` followed by `+onCollision+` (a function) or `+suffixes+` (a `+Pair+`).
+* The builders of aggregations are lambdas with a receiver: in Java the receiver is the lambda's parameter, and the lambda returns `+Unit.INSTANCE+`.
+
+[[java-benchmark]]
+=== Benchmark
+
+MOLAP against _Tablesaw_ 0.44.4, from Java, on the link:/benchmarks/[common benchmark] of every language: a million
+rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result materialised (MOLAP's views
+copied into a column store with `+toColumnStore+`) and checked equal between the two libraries. MOLAP is called the way
+the examples above call it: `+ReadCsvKt.readCsv+` into a `+ColumnStoreDataFrame+`, `+ExpressionsKt.filter+` and
+`+ExpressionsKt.add+` with expressions, `+OperationsKt.sortBy+`, `+GroupByKt.groupBy+`. On the JVM each operation runs 5
+times to warm the JIT up, then 5 timed runs give the median.
+
+The chart of every operation is on the link:/benchmarks/#java[Benchmarks] page of the site.
+
+* _Grouping_ is where the two differ most: MOLAP aggregates in one pass over the codes of the categories, Tablesaw's `+summarize(…).by(…)+` splits the table into a table per group first.
+* _Reading and writing CSV_: MOLAP parses the text column by column, straight into unboxed arrays, the columns in parallel; Tablesaw parses row by row on one thread.
+* _Unique and value counts_ are faster in Tablesaw: its string columns keep the number of rows of each value in their dictionary as they are built, so both read 1,000 entries, where MOLAP goes through the codes of the million rows.
+* Tablesaw's sort is not stable: "Sort by category" sorts it by category, then by `+id+` (the order of the file), to give the rows in the order of MOLAP's stable sort.
+
+Run it again with `+./gradlew :molap-benchmark-java:run+` (the module `+benchmark/languages/java+`; the data from
+`+benchmark/run.sh+` or `+python3 benchmark/languages/make_dataset.py+`). The figures of the
+link:/benchmarks/[Benchmarks] page against Kotlin DataFrame are measured on the JVM too: Java calls the same compiled code
+as Kotlin.
+
+[[java-limits]]
+=== Limits
+
+* The API is Kotlin's: from Java, the facade classes (`+OperationsKt+`, `+GroupByKt+`…) take the frame as their first argument, default arguments must all be given, and the inline functions with reified types are out of reach (see above). There is no fluent Java API yet.
+* The frames are generic in their row keys, column keys and values (`+DataFrame<Integer, String, Object>+`): values read from Java are `+Object+`s to cast, unless read unboxed from the columns (`+DoubleColumn.getValues()+`).
+
+[[scala]]
+== Scala
+
+
+[.molap-status]#Available · JVM#
+
+MOLAP runs in Scala on the JVM: its JVM artifacts are ordinary jars, and Scala 3 calls them as it calls Java. No
+binding is involved. The examples on this page are Scala 3 tests (`+examples/scala+`, 45 tests, JUnit 6), run by
+`+./gradlew :molap-examples-scala:test+`, one file per topic of the developer guide.
+
+[[scala-install]]
+=== Install
+
+The artifacts are on Maven Central. With sbt:
+
+.build.sbt
+[source,scala,subs="attributes+"]
+----
+scalaVersion := "3.10.1"
+libraryDependencies ++= Seq(
+  "org.molap" % "molap-jvm" % "{molap-version}",
+  "org.molap" % "molap-csv-jvm" % "{molap-version}",
+)
+----
+
+With Gradle's `+scala+` plugin:
+
+.build.gradle.kts
+[source,kotlin,subs="attributes+"]
+----
+plugins { scala }
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("org.scala-lang:scala3-library_3:3.10.1")
+    implementation("org.molap:molap-jvm:{molap-version}")
+    implementation("org.molap:molap-csv-jvm:{molap-version}")
+}
+----
+
+Use `+%+`, not `+%%+`: MOLAP is written in Kotlin and its jars carry no Scala version. The `+org.molap.api.Frame+` API
+used in the `+frame-*+` examples below is in the `+molap-api+` module, which is built from the repository
+(`+./gradlew :molap-api:jvmJar+`) and not yet published.
+
+[[scala-a-quick-tour]]
+=== A quick tour
+
+Reading a CSV file: `+DataFrame.readCsv+` is a Kotlin extension of the companion object, so from Scala it is a static
+method of `+ReadCsvKt+` whose first argument is `+DataFrame.Companion+`.
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/CreatingFrames.kt[tag=from-csv,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/ReadingWriting.java[tag=from-csv,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/CreatingFrames.scala[tag=from-csv,indent=0]
+----
+====
+
+Filtering with a Scala function, which Scala passes where Kotlin expects a `+(DataRow) -> Boolean+`:
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/SelectingFiltering.kt[tag=filter,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/SelectingFiltering.scala[tag=filter,indent=0]
+----
+====
+
+Grouping, with the Kotlin block of the aggregations as a Scala function of them:
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Grouping.kt[tag=group-aggregate,indent=0]
+----
+
+.Java
+[source,java]
+----
+include::{java}/Grouping.java[tag=group-by-aggregate,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Grouping.scala[tag=group-aggregate,indent=0]
+----
+====
+
+Joining, the key columns as an array followed by the suffixes of the columns both frames have:
+
+[.tabs]
+====
+.Kotlin
+[source,kotlin]
+----
+include::{kotlin}/Joins.kt[tag=cantons,indent=0]
+
+include::{kotlin}/Joins.kt[tag=inner-left,indent=0]
+----
+
+.Scala
+[source,scala]
+----
+include::{scala}/Joins.scala[tag=cantons,indent=0]
+
+include::{scala}/Joins.scala[tag=inner-left,indent=0]
+----
+====
+
+[[scala-frames-with-expressions]]
+=== Frames with expressions
+
+`+org.molap.api.Frame+` is the small API that MOLAP's bindings for JavaScript, Python and the other languages share:
+columns named by strings, rows by position, and the operations that take MOLAP's
+<<expressions,expression language>> as text. It reads well from Scala: no companion arguments, no lambdas,
+varargs and arrays as Scala has them.
+
+[source,scala]
+----
+include::{scala}/CreatingFrames.scala[tag=frame-of,indent=0]
+----
+
+[source,scala]
+----
+include::{scala}/Expressions.scala[tag=frame-expressions,indent=0]
+----
+
+[source,scala]
+----
+include::{scala}/Grouping.scala[tag=frame-agg,indent=0]
+----
+
+[source,scala]
+----
+include::{scala}/Joins.scala[tag=frame-join,indent=0]
+----
+
+The expressions are evaluated a whole column at a time over the unboxed arrays of the column store, the same code
+the Kotlin `+filter("…")+` and `+add(column, "…")+` run.
+
+[[scala-calling-kotlin-from-scala]]
+=== Calling Kotlin from Scala
+
+What the <<java,Java page>> says holds for Scala, with a few differences that make Scala easier:
+
+* Extension functions are static methods of a class named after their file: `+OperationsKt.filter(df, …)+`, `+GroupByKt.groupBy(df, "region")+`, `+ReadCsvKt.readCsv(DataFrame.Companion, text, ',', BasicAutoConverter())+`.
+* Default arguments are not seen: pass every argument (`+DescribeKt.valueCounts(df, "product", true)+`).
+* A Scala function is a Kotlin function type (`+kotlin.jvm.functions.Function1+`): `+row => row.get("city") == "Zurich"+`. A Kotlin block that returns `+Unit+` returns `+kotlin.Unit.INSTANCE+` (import it as `+kotlin.Unit as KUnit+`).
+* Pairs are `+kotlin.Pair+` (`+Pair("city", column)+` in Scala 3, without `+new+`); classes are `+KClass+`es, `+JvmClassMappingKt.getKotlinClass(classOf[String])+`.
+* `+DataRow.int(column, valueIfNull)+` and `+DataRow.double(column)+`, which Java cannot call (their names are Java keywords), are ordinary methods in Scala.
+
+Scala 3 extension methods give MOLAP's functions back the dotted syntax they have in Kotlin, in a few lines:
+
+[source,scala]
+----
+include::{scala}/Interop.scala[tag=scala-extensions,indent=0]
+----
+
+[source,scala]
+----
+include::{scala}/Interop.scala[tag=scala-syntax,indent=0]
+----
+
+[[scala-benchmark-molap-and-spark]]
+=== Benchmark: MOLAP and Spark
+
+Spark is the data frame library Scala is known for. It is built to spread work over a cluster; here it runs in
+_local mode_ on one machine, with its defaults (`+local[*]+`, all cores), against MOLAP on the
+link:/benchmarks/[common benchmark] of every language: a million rows, twelve operations, each result materialised and
+its size and checksum checked equal. Spark reads the CSV once and caches it, as it would hold a table in memory; its
+row-sized results go to its no-op sink (every column computed, nothing kept), the small ones are collected.
+
+The chart of every operation is on the link:/benchmarks/#scala[Benchmarks] page of the site.
+
+.Reading the numbers
+[NOTE]
+====
+Spark pays a fixed cost for every query in local mode — planning, code generation, scheduling tasks — of a few
+milliseconds, which dominates when the result is small (a thousand groups). It is what Spark is designed around: on
+data that does not fit one machine, that cost is small beside the work, and MOLAP does not run on a cluster at all.
+On one machine, with data that fits in memory, MOLAP does the same work without that overhead. The first run of each
+operation (in the table) shows the cost of the JIT and of Spark's code generation.
+====
+
+The benchmark is `+benchmark/languages/scala+` (Scala 3 over Spark's Scala 2.13 artifacts, the untyped
+`+DataFrame+` API, which needs no encoders):
+
+[source,sh]
+----
+./gradlew :molap-benchmark-scala:bench      # writes molap/site/src/data/benchmarks/scala-spark.json
+----
+
+[[scala-limits]]
+=== Limits
+
+* _Kotlin's API, Java's view of it._ Scala sees MOLAP as Java does: static methods for the extension functions, no default arguments, `+KClass+` and `+kotlin.Pair+` where Kotlin infers them. The `+Frame+` API, or a few extension methods of your own, hide most of it.
+* _Inline functions with reified types_ (`+dataColumnOf(vararg)+`, `+column<T>()+`, `+add+` without a class) are not callable: use their overloads that take a `+KClass+`.
+* _No Scala collections in, no Scala collections out._ Columns are Java arrays and `+java.lang.Iterable+`s; convert with `+scala.jdk.CollectionConverters+`.
+* _No Spark interop._ MOLAP does not read or write Spark's `+DataFrame+`s; exchange data through Parquet or CSV.
+
+[[javascript]]
+== JavaScript
+
+
+[.molap-status]#Available · Node.js and browsers · npm#
+
+MOLAP for JavaScript is the npm package _`+@macrofocus/molap+`_: one ES module compiled from MOLAP's Kotlin sources with Kotlin/JS,
+so that it runs the same column store, expression language and operations as MOLAP on the JVM, with TypeScript
+declarations and no dependencies. Its API is small and string-based, shaped like the data frame libraries of
+JavaScript: columns are named by strings, filters and computed columns are expressions in text, and every operation
+returns a new frame.
+
+[[javascript-install]]
+=== Install
+
+[source,sh]
+----
+npm install @macrofocus/molap
+----
+
+It needs Node.js 18 or later (or a browser with ES modules) and is imported, not
+required: `+import { readCsv } from '@macrofocus/molap'+`.
+
+[[javascript-a-quick-tour]]
+=== A quick tour
+
+A frame from CSV text — here a file read with Node.js — has its columns' names and types inferred:
+
+[source,javascript]
+----
+include::{javascript}/creating-frames.test.mjs[tag=from-csv,indent=0]
+----
+
+or from arrays of columns (typed arrays too), or from objects:
+
+[source,javascript]
+----
+include::{javascript}/creating-frames.test.mjs[tag=from-columns,indent=0]
+----
+
+[source,javascript]
+----
+include::{javascript}/creating-frames.test.mjs[tag=from-objects,indent=0]
+----
+
+Rows are filtered by an expression, columns selected by name, and rows sorted by several columns, each in its own
+direction:
+
+[source,javascript]
+----
+include::{javascript}/selecting-filtering.test.mjs[tag=filter,indent=0]
+----
+
+[source,javascript]
+----
+include::{javascript}/sorting.test.mjs[tag=sort-dsl,indent=0]
+----
+
+Groups are aggregated by aggregations in text, `+function(column) as name+`:
+
+[source,javascript]
+----
+include::{javascript}/grouping.test.mjs[tag=group-aggregate,indent=0]
+----
+
+Joins take the columns to match and the kind of join, `+inner+` by default:
+
+[source,javascript]
+----
+include::{javascript}/joins.test.mjs[tag=cantons,indent=0]
+----
+
+[source,javascript]
+----
+include::{javascript}/joins.test.mjs[tag=inner-left,indent=0]
+----
+
+And a wide table is one call away:
+
+[source,javascript]
+----
+include::{javascript}/reshaping.test.mjs[tag=pivot,indent=0]
+----
+
+[[javascript-expressions]]
+=== Expressions
+
+Filters and computed columns are written in MOLAP's <<expressions,expression language>>, the same in every
+language: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, and functions on numbers and text. A column
+computed by `+withColumn+` is a view, computed when it is read; one of the same name is replaced in its place.
+
+[source,javascript]
+----
+include::{javascript}/expressions.test.mjs[tag=expression-columns,indent=0]
+----
+
+[source,javascript]
+----
+include::{javascript}/expressions.test.mjs[tag=field-names,indent=0]
+----
+
+A mistake in an expression throws an `+Error+` whose message says where it is, and an unknown column is named:
+
+[source,javascript]
+----
+include::{javascript}/expressions.test.mjs[tag=parse-errors,indent=0]
+----
+
+[[javascript-reading-and-writing]]
+=== Reading and writing
+
+CSV and JSON are read from text and written to text; Parquet is read from bytes (a `+Uint8Array+`, a Node.js `+Buffer+`
+or the `+ArrayBuffer+` of a `+fetch+`) and written to a `+Uint8Array+`. Reading Parquet returns a promise.
+
+[source,javascript]
+----
+include::{javascript}/reading-writing.test.mjs[tag=csv,indent=0]
+----
+
+[source,javascript]
+----
+include::{javascript}/reading-writing.test.mjs[tag=parquet,indent=0]
+----
+
+[[javascript-interop-with-javascript]]
+=== Interop with JavaScript
+
+* _Values out:_ `+get(row, column)+`, `+getColumn(column)+` (an array of numbers, strings, booleans, `+Date+`s and nulls), `+toFloat64Array(column)+` (NaN where null), `+toRecords()+` (objects), `+toColumns()+` (an object of arrays), and `+toText()+` for a table of text in the console.
+* _Values in:_ `+fromColumns+` takes arrays or typed arrays (a `+Float64Array+` stays doubles; arrays of integers become `+i32+` columns), `+fromRecords+` an array of objects; `+null+` and `+undefined+` are missing values, and `+Date+`s become instants.
+* _Numbers:_ 64-bit integers (`+i64+`, as the sums of `+i32+` columns) come out as JavaScript numbers.
+* _In the browser_, the module is loaded as it is, by an import map or a bundler. The examples include a page, `+examples/javascript/browser/index.html+`, that reads a CSV with `+fetch+`, groups, pivots and round-trips a Parquet file in the page (`+node browser/serve.mjs+`, then http://localhost:4401/browser/).
+
+Every example on this page is a test of `+examples/javascript+` (`+npm install && npm test+`, with `+node:test+`).
+
+[[javascript-benchmark]]
+=== Benchmark
+
+MOLAP against the data frame libraries of JavaScript, on the link:/benchmarks/[common benchmark] of every language: a
+million rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result materialised (MOLAP's
+views copied with `+collect()+`) and checked against MOLAP's, on Node.js 26. Each operation runs twice to warm up, then
+the median of 5 runs is taken.
+
+The chart of every operation is on the link:/benchmarks/#javascript[Benchmarks] page of the site.
+
+The chart of every operation is on the link:/benchmarks/#javascript[Benchmarks] page of the site.
+
+The chart of every operation is on the link:/benchmarks/#javascript[Benchmarks] page of the site.
+
+What the charts say:
+
+* _Against Arquero and Danfo.js_, the libraries written in JavaScript, MOLAP is faster on 9 and 11 of the twelve operations: the sorts (by a category, its strings held as codes of a dictionary, sorted and grouped as integers), grouping, joins, unique values, value counts and reading CSV. Arquero is faster at the filter, the computed column and writing CSV, Danfo.js at writing CSV. Danfo.js's sorts take minutes at a million rows (they grow with the square of the rows), so they were timed by one run.
+* _Against nodejs-polars_, Polars in Rust on every core through N-API, MOLAP is slower on every operation but the unique values and the value counts, which are even. Polars reads the CSV in parallel, in native code, in milliseconds.
+* _Where MOLAP is slow in JavaScript:_ reading and writing CSV. On the JVM the same operations take 120 ms and 175 ms (see <<java-benchmark,Java>>): in Kotlin/JS the CSV parser and writer do not run in parallel, and numbers are turned into text one by one. The sort by a column of numbers, which took 1.7 s when its keys were 64-bit integers (which JavaScript does not have natively), is a sort of 32-bit halves in JavaScript and takes 80 ms.
+* MOLAP in JavaScript runs on one thread; Node.js's garbage collector runs between the timed runs, and a large collection during a run is part of its time, for every library alike.
+
+Run it again from `+benchmark/languages/javascript+`: `+npm install+`, then `+npm run bench+` (or
+`+npm run bench -- polars+` for one library).
+
+[[javascript-limits]]
+=== Limits
+
+* _One thread._ Kotlin/JS runs on the JavaScript thread: what MOLAP does in parallel on the JVM (reading the columns of a CSV, `+mapInParallel+`) is sequential here. Use a Web Worker to keep a page responsive with large frames.
+* _A smaller API than Kotlin's._ The package exposes the operations of the common API (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only.
+* _Size:_ the module is about 3.3 MB (1.1 MB as the npm tarball), as it carries the Kotlin standard library.
+* _Errors_ are `+Error+`s with a message; their class names are those of the compiled Kotlin.
+
+[[typescript]]
+== TypeScript
+
+
+[.molap-status]#Available · Node.js and browsers · npm#
+
+The npm package _`+@macrofocus/molap+`_ carries its TypeScript declarations: `+molap.d.mts+`, generated from the Kotlin sources
+that the module is compiled from, and `+index.d.mts+`, which types the functions that take JavaScript values. It is the
+same package as for <<javascript,JavaScript>>; this page shows what TypeScript adds.
+
+[[typescript-install]]
+=== Install
+
+[source,sh]
+----
+npm install @macrofocus/molap
+----
+
+The package is an ES module with `+exports+`: use `+"module": "nodenext"+` (or
+`+"moduleResolution": "bundler"+`) in `+tsconfig.json+`. The examples are checked with TypeScript 7 in strict mode with
+`+noUncheckedIndexedAccess+`:
+
+.tsconfig.json
+[source,json]
+----
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true
+  }
+}
+----
+
+[[typescript-a-quick-tour]]
+=== A quick tour
+
+The types of the frames come with the package: `+DataFrame+` and `+GroupBy+` are classes, and the readers and
+constructors are typed functions.
+
+[source,typescript]
+----
+include::{typescript}/data.ts[,indent=0]
+----
+
+[source,typescript]
+----
+include::{typescript}/creating-frames.test.ts[tag=from-columns,indent=0]
+----
+
+[source,typescript]
+----
+include::{typescript}/grouping.test.ts[tag=group-aggregate,indent=0]
+----
+
+[source,typescript]
+----
+include::{typescript}/joins.test.ts[tag=inner-left,indent=0]
+----
+
+[[typescript-typed-rows]]
+=== Typed rows
+
+`+fromRecords+` takes an array of objects of any interface whose properties are values (numbers, strings, booleans,
+`+Date+`s or nulls). The values that come out of a frame — `+get+`, `+getColumn+`, `+toRecords+` — are typed `+any+`, since
+the columns of a frame are known only when it runs: give them your interface.
+
+[source,typescript]
+----
+include::{typescript}/creating-frames.test.ts[tag=typed-records,indent=0]
+----
+
+[[typescript-expressions]]
+=== Expressions
+
+Filters and computed columns are text in MOLAP's <<expressions,expression language>>, checked when the
+operation runs, not by the compiler:
+
+[source,typescript]
+----
+include::{typescript}/expressions.test.ts[tag=operators,indent=0]
+----
+
+[source,typescript]
+----
+include::{typescript}/expressions.test.ts[tag=parse-errors,indent=0]
+----
+
+[[typescript-reading-and-writing]]
+=== Reading and writing
+
+[source,typescript]
+----
+include::{typescript}/reading-writing.test.ts[tag=parquet,indent=0]
+----
+
+[[typescript-interop]]
+=== Interop
+
+As in <<javascript-interop-with-javascript,JavaScript>>: arrays, typed arrays and objects in; arrays,
+`+Float64Array+`s, objects and text out; `+Date+`s for instants. The declarations of `+molap.d.mts+` are generated by the
+Kotlin compiler; arguments that are optional in Kotlin are optional in TypeScript (`+sort(columns, descending?)+`,
+`+join(other, on, how?, suffix?)+`).
+
+Every example on this page is a test of `+examples/typescript+`: `+npm install && npm test+` runs `+tsc --noEmit+`,
+then the `+.test.ts+` files with `+node --test+` (Node.js runs TypeScript by stripping its types).
+
+[[typescript-benchmark]]
+=== Benchmark
+
+The package is the same as in JavaScript, so are its times: see the <<javascript-benchmark,JavaScript page>>
+for MOLAP against Arquero, Danfo.js and nodejs-polars. Against nodejs-polars:
+
+The chart of every operation is on the link:/benchmarks/#typescript[Benchmarks] page of the site.
+
+[[typescript-limits]]
+=== Limits
+
+* _Column names are strings_ and the values that come out are `+any+`: there is no typed schema in TypeScript as there is in Kotlin with KSP.
+* The limits of <<javascript-limits,JavaScript>> hold: one thread, the common API rather than all of Kotlin's, a module of about 3.3 MB.
+
+[[python]]
+== Python
+
+
+[.molap-status]#Ready · macOS on Apple silicon · not on PyPI yet#
+
+The Python package `+molap+` gives MOLAP's frames to Python through MOLAP's C library, `+libmolap+` (Kotlin/Native):
+a `+molap.DataFrame+` holds a handle to a frame of the library, and every operation is one call into it. The package
+is pure Python over `+ctypes+`: nothing to compile, no dependency. NumPy, pandas and Polars are used when they are
+installed, to hand columns over.
+
+[[python-install]]
+=== Install
+
+Nothing is published yet: the package and the library are built from the repository. The C library first (macOS on
+Apple silicon for now), then the package, from the root of the repository:
+
+[source,sh]
+----
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true   # api/build/bin/macosArm64/releaseShared/libmolap.dylib
+
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e bindings/python          # finds the library built above
+pip install numpy pandas polars               # optional: interop
+----
+
+The package looks for the library in `+MOLAP_LIB+` (the path of `+libmolap.dylib+`), then next to the package, then in
+the repository it is installed from. Its tests and the examples of this page are run with pytest:
+
+[source,sh]
+----
+(cd bindings/python && pytest)          # the binding: every function of the C library
+(cd examples/python && pytest)          # the examples shown on this site
+----
+
+[[python-a-quick-tour]]
+=== A quick tour
+
+Frames are read from CSV, JSON or Parquet (a file, or the text or bytes themselves), or built from Python lists,
+records or NumPy arrays:
+
+[source,python]
+----
+include::{python}/creating_frames.py[tag=from-csv,indent=0]
+----
+
+[source,python]
+----
+include::{python}/creating_frames.py[tag=from-columns,indent=0]
+----
+
+Every operation returns a new frame and leaves its input as it was, so they chain. Filters, computed columns and
+sorts take MOLAP's expression language as strings:
+
+[source,python]
+----
+include::{python}/selecting_filtering.py[tag=filter,indent=0]
+----
+
+[source,python]
+----
+include::{python}/sorting.py[tag=sort-by,indent=0]
+----
+
+Groups are aggregated with `+agg+`, by strings such as `+"sum(units)"+` or `+"mean(price) as average price"+`, or by
+keyword (`+orders="count()"+`); `+DataFrame.agg+` aggregates all the rows at once:
+
+[source,python]
+----
+include::{python}/grouping.py[tag=group-aggregate,indent=0]
+----
+
+[source,python]
+----
+include::{python}/grouping.py[tag=group-named,indent=0]
+----
+
+Joins take `+on+` (or `+left_on+` and `+right_on+`), `+how+` and a `+suffix+`:
+
+[source,python]
+----
+include::{python}/joins.py[tag=cantons,indent=0]
+----
+
+[source,python]
+----
+include::{python}/joins.py[tag=inner-left,indent=0]
+----
+
+Pivots, melts and concatenation:
+
+[source,python]
+----
+include::{python}/reshaping.py[tag=pivot,indent=0]
+----
+
+A frame prints as MOLAP's table (`+print(df)+`, or the REPL), with its shape and the types of its columns.
+
+[[python-expressions]]
+=== Expressions
+
+Where pandas takes a boolean Series and Polars an expression object, MOLAP takes text in its
+<<expressions,expression language>>: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, text
+functions (`+UPPER+`, `+LEFT+`, `pass:c[+]` to concatenate), `+ROUND+`, `+ROW()+`. A name with spaces goes in brackets. The text is
+parsed once and evaluated a column at a time inside the library, so a filter or a computed column costs one call from
+Python, whatever the number of rows.
+
+[source,python]
+----
+include::{python}/expressions.py[tag=expression-columns,indent=0]
+----
+
+[source,python]
+----
+include::{python}/expressions.py[tag=field-names,indent=0]
+----
+
+A mistake in an expression, an unknown column or a file that cannot be read raise `+molap.MolapError+` with MOLAP's
+message:
+
+[source,python]
+----
+include::{python}/expressions.py[tag=parse-errors,indent=0]
+----
+
+[[python-interop]]
+=== Interop
+
+* _Values out:_ `+df["city"]+` is a list (`+None+` where null; `+datetime.date+` for dates, `+datetime.datetime+` for date-times), `+df.to_numpy("units")+` a NumPy array (`+float64+` with NaN, `+int32+`/`+int64+`, `+bool+`, `+datetime64[D]+` or `+datetime64[us]+`, or `+object+` for text), `+to_dicts()+` a list of rows, `+to_dict()+` a dict of columns.
+* _Values in:_ `+molap.DataFrame({...})+` / `+molap.from_dict+` take lists or NumPy arrays; integers that fit in 32 bits become `+i32+`, larger ones `+i64+`, a mix of integers and floats `+f64+`, `+datetime.date+` values `+date+`, `+datetime.datetime+` values `+datetime+` (one with a time zone in UTC), `+datetime64+` arrays either by their unit, `+None+` is a null; `+from_records+` takes a list of dicts.
+* _SQL:_ `+df.sql(query)+` queries the frame as the table `+self+`; `+molap.SqlContext(sales=sales, cantons=cantons)+` (`+register+`, `+unregister+`, `+tables()+`, `+execute+`, a `+with+` block or `+close()+` to release it) queries several.
+* _Copies:_ frames never change, so sharing one is safe; `+copy.copy(df)+` and `+df.clone()+` give another handle on it.
+* _pandas and Polars:_ `+to_pandas()+`, `+to_polars()+` (nulls kept as nulls, types as MOLAP's), `+molap.from_pandas+`, `+molap.from_polars+`.
+* _Files:_ `+write_csv+`, `+write_json+` (to a file, or to text without a path), `+write_parquet+`, `+to_parquet()+` (the bytes), which pandas, Polars and pyarrow read as they are.
+
+[source,python]
+----
+include::{python}/interop.py[tag=numpy,indent=0]
+----
+
+[source,python]
+----
+include::{python}/interop.py[tag=pandas,indent=0]
+----
+
+[source,python]
+----
+include::{python}/interop.py[tag=polars,indent=0]
+----
+
+The <<concepts,developer guide>> shows the same operations in Kotlin and the other languages; the regions of the
+Python examples carry the same names.
+
+[[python-benchmark]]
+=== Benchmark
+
+MOLAP against pandas and Polars on the link:/benchmarks/[common benchmark] of every language: a million rows (`+id+`,
+`+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result materialised (MOLAP's views copied with
+`+collect()+`) and checked against MOLAP's. Each operation runs twice to warm up, then the median of 5 runs is taken,
+timed from Python: the crossing into the library is part of MOLAP's time.
+
+The chart of every operation is on the link:/benchmarks/#python[Benchmarks] page of the site.
+
+The chart of every operation is on the link:/benchmarks/#python[Benchmarks] page of the site.
+
+MOLAP is faster than pandas on eight of the twelve operations: the sorts (2.8× by value, 13× by category, where
+pandas compares Python strings), the group-bys (about 5×), the join (2.5×), the distinct values (5×), value counts
+(4×) and writing CSV (6×). pandas is faster to filter and to compute a column (a few milliseconds either way: MOLAP
+copies the whole frame into columns with `+collect()+`, pandas copies less), a little faster to filter then group, and
+much faster to read the CSV: pandas 3's reader takes 13 ms where MOLAP's takes 147.
+
+Polars, on all cores, is faster on most operations, by most on the files (14× to read and 11× to write CSV) and on
+filters (21×). MOLAP is faster on the group-bys (2 to 3×), the distinct values (3.6×), value counts (4×) and the
+stable sort by category (1.7×).
+
+.Where MOLAP's time goes
+[NOTE]
+====
+The cost of a call from Python into the library is a few microseconds and does not show at a million rows. The C
+library is compiled by Kotlin/Native and reads and writes CSV on worker threads, as MOLAP does on the JVM: 147 ms and
+167 ms here, 120 ms and 175 ms on the JVM (<<java,Java>>); its group-bys, sorts, filters and joins are
+within about 2× of the JVM's times. pandas' reader and Polars, written in C and Rust, still read CSV more than ten
+times faster, and Polars writes it ten times faster.
+====
+
+Run it again from the root of the repository, with `+molap+`, `+pandas+` and `+polars+` installed:
+
+[source,sh]
+----
+python benchmark/languages/python/bench.py   # writes benchmark/results/languages/python-*.json
+----
+
+[[python-limits]]
+=== Limits
+
+* _macOS on Apple silicon only, for now._ The C library is built for `+macosArm64+`; Linux and Windows builds, and wheels on PyPI with the library inside, are to come.
+* _Not on PyPI yet_.
+* _A smaller API than Kotlin's._ The package has the operations of the common API (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series operations, spatial operations and live views that follow their source are in the Kotlin API only.
+* _Dates are read as text._ CSV columns of dates are read as strings, made dates with `+with_column("date", "TO_DATE(date)")+`; date-times have no time zone (an instant read from Parquet comes out in UTC); Parquet keeps them to the microsecond.
+* _Columns cross by copy._ Reading a column (`+df["x"]+`, `+to_numpy+`) copies it out of the library, and `+from_dict+` copies it in; a frame stays inside the library between operations.
+
+[[r]]
+== R
+
+
+[.molap-status]#Ready · macOS on Apple silicon · not on CRAN yet#
+
+The R package `+molap+` gives MOLAP's frames to R through MOLAP's C library, `+libmolap+` (Kotlin/Native): a
+`+molap_frame+` is an external pointer to a frame of the library, released by R's garbage collector, and every
+`+molap_*+` function is one call into it through a small C shim (`+.Call+`). The functions take the frame first and
+return a new one, so they fit R's pipe (`+|>+`); `+as.data.frame()+` and `+as_molap()+` convert to and from R's data
+frames.
+
+[[r-install]]
+=== Install
+
+Nothing is published yet: the package and the library are built from the repository. The C library first (macOS on
+Apple silicon for now), then the package, from the root of the repository:
+
+[source,sh]
+----
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true   # api/build/bin/macosArm64/releaseShared/libmolap.dylib
+
+R CMD INSTALL bindings/r
+----
+
+The package's `+configure+` script links the library built in the repository, or the one named by `+MOLAP_LIB+` (with
+`+MOLAP_INCLUDE+` the folder of `+molap.h+`), so a C compiler is needed (Xcode's command line tools). Its tests and the
+examples of this page are run with testthat:
+
+[source,sh]
+----
+Rscript -e 'library(molap); testthat::test_dir("bindings/r/tests/testthat")'   # the binding
+Rscript examples/r/run.R                                                        # the examples shown on this site
+----
+
+[[r-a-quick-tour]]
+=== A quick tour
+
+Frames are read from CSV, JSON or Parquet (a file, the text, or a raw vector of Parquet bytes), or built from
+vectors and data frames:
+
+[source,r]
+----
+include::{r}/creating_frames.R[tag=from-csv,indent=0]
+----
+
+[source,r]
+----
+include::{r}/creating_frames.R[tag=from-columns,indent=0]
+----
+
+Every function returns a new frame and leaves its input as it was. Filters, computed columns and sorts take MOLAP's
+expression language as strings:
+
+[source,r]
+----
+include::{r}/selecting_filtering.R[tag=filter,indent=0]
+----
+
+[source,r]
+----
+include::{r}/sorting.R[tag=sort-by,indent=0]
+----
+
+`+molap_group_by+` takes the keys and then the aggregations, as strings such as `+"sum(units)"+` or
+`+"mean(price) as average price"+`, or named as in `+summarise+` (`+orders = "count()"+`); `+molap_summarise+` aggregates all
+the rows at once:
+
+[source,r]
+----
+include::{r}/grouping.R[tag=group-aggregate,indent=0]
+----
+
+[source,r]
+----
+include::{r}/grouping.R[tag=group-named,indent=0]
+----
+
+Joins take `+on+` (or `+left_on+` and `+right_on+`), `+how+` and a `+suffix+`:
+
+[source,r]
+----
+include::{r}/joins.R[tag=cantons,indent=0]
+----
+
+[source,r]
+----
+include::{r}/joins.R[tag=inner-left,indent=0]
+----
+
+Pivots, melts and concatenation:
+
+[source,r]
+----
+include::{r}/reshaping.R[tag=pivot,indent=0]
+----
+
+A frame prints as MOLAP's table, with its shape and the types of its columns; `+dim()+`, `+nrow()+`, `+ncol()+`, `+names()+`,
+`+head()+` and `+tail()+` work as on a data frame, and `+m$city+` or `+m[["city"]]+` give a column as a vector.
+
+[[r-expressions]]
+=== Expressions
+
+Where dplyr takes R expressions and data.table its `+i+` and `+j+`, MOLAP takes text in its
+<<expressions,expression language>>: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, text
+functions (`+UPPER+`, `+LEFT+`, `pass:c[+]` to concatenate), `+ROUND+`, `+ROW()+`. A name with spaces goes in brackets. The text is
+parsed once and evaluated a column at a time inside the library, so a filter or a computed column costs one call from
+R, whatever the number of rows.
+
+[source,r]
+----
+include::{r}/expressions.R[tag=expression-columns,indent=0]
+----
+
+[source,r]
+----
+include::{r}/expressions.R[tag=field-names,indent=0]
+----
+
+A mistake in an expression, an unknown column or a file that cannot be read are R errors with MOLAP's message:
+
+[source,r]
+----
+include::{r}/expressions.R[tag=parse-errors,indent=0]
+----
+
+[[r-interop]]
+=== Interop
+
+* _Values out:_ `+m$x+`, `+m[["x"]]+` and `+molap_column(m, "x")+` give R vectors: `+f64+` and `+i64+` columns as doubles, `+i32+` as integers, `+bool+` as logicals, `+date+` as `+Date+`, `+datetime+` and `+instant+` as `+POSIXct+` in UTC, text as characters, a null as `+NA+`; `+as.data.frame()+` and `+as.list()+` give them all.
+* _Values in:_ `+molap_frame(...)+` and `+as_molap()+` take vectors, lists and data frames: `+NA+` is a null, `+NaN+` stays a number; `+Date+` becomes a column of dates, `+POSIXct+` (and `+POSIXlt+`) one of date-times of no time zone holding the time in UTC; factors and other classes are stored as their text.
+* _SQL:_ `+molap_sql(m, query)+` queries a frame as the table `+self+`; `+molap_context(sales = sales, ...)+` (or `+molap_register+`) holds several frames under names for `+molap_execute+`, with `+molap_tables+`, `+molap_unregister+` and `+molap_close+` (else the garbage collector releases it).
+* _Missing values:_ `+molap_fill_null+` fills with the value's type: an integer, a double (whole for an integer column), `+TRUE+`/`+FALSE+` or text.
+* _Files:_ `+molap_write_csv+`, `+molap_write_json+` (to a file, or to text without one), `+molap_write_parquet+` and `+molap_to_parquet()+` (a raw vector), which readr, data.table and arrow read as they are.
+
+[source,r]
+----
+include::{r}/interop.R[tag=data-frame,indent=0]
+----
+
+[source,r]
+----
+include::{r}/missing_values.R[tag=data,indent=0]
+----
+
+[source,r]
+----
+include::{r}/missing_values.R[tag=drop,indent=0]
+----
+
+The <<concepts,developer guide>> shows the same operations in Kotlin and the other languages; the regions of the
+R examples carry the same names.
+
+[[r-benchmark]]
+=== Benchmark
+
+MOLAP against dplyr (with readr for the files) and data.table on the link:/benchmarks/[common benchmark] of every
+language: a million rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result
+materialised (MOLAP's views copied with `+molap_collect+`) and checked against MOLAP's. Each operation runs twice to warm
+up, then the median of 5 runs is taken, timed from R: the crossing into the library is part of MOLAP's time.
+
+The chart of every operation is on the link:/benchmarks/#r[Benchmarks] page of the site.
+
+The chart of every operation is on the link:/benchmarks/#r[Benchmarks] page of the site.
+
+MOLAP is faster than dplyr on the group-bys (6.7 to 7.7×), value counts (5.8×), the join (2.3×), reading the CSV
+(2×, against readr on several threads), the distinct values (1.7×) and the sorts (1.35× by category, a little by
+value), and level on the filtered group-by. dplyr is faster to filter and to compute a column (a few milliseconds
+either way: MOLAP copies the whole frame into columns with `+molap_collect+`), and readr is 3.9× faster to write the
+CSV.
+
+data.table, on 10 threads, is faster than MOLAP on most operations, by most on the files (`+fread+` and `+fwrite+`, 4.7×
+and 5.7×) and on the filter (2.9×). MOLAP is faster on the join (1.9×, against `+merge+`), the distinct values (2.9×),
+the group-bys (1.4 to 1.8×) and value counts (1.3×).
+
+.Where MOLAP's time goes
+[NOTE]
+====
+The cost of a call from R into the library is a few microseconds and does not show at a million rows. The C library
+is compiled by Kotlin/Native and reads and writes CSV on worker threads, as MOLAP does on the JVM: 144 ms and 149 ms
+here, 120 ms and 175 ms on the JVM (<<java,Java>>); its group-bys, sorts, filters and joins are within
+about 2× of the JVM's times. data.table's `+fread+` and `+fwrite+`, written in C, are still about five times faster.
+====
+
+Run it again from the root of the repository, with `+molap+`, `+dplyr+`, `+readr+`, `+data.table+` and `+jsonlite+` installed:
+
+[source,sh]
+----
+Rscript benchmark/languages/r/bench.R   # writes benchmark/results/languages/r-*.json
+----
+
+[[r-limits]]
+=== Limits
+
+* _macOS on Apple silicon only, for now._ The C library is built for `+macosArm64+`; Linux and Windows builds, and a package on CRAN or r-universe with the library inside, are to come.
+* _Not on CRAN yet_.
+* _A smaller API than Kotlin's._ The package has the operations of the common API (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL queries, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only.
+* _No dplyr verbs._ The functions are `+molap_*+` functions with expressions as strings, not methods of dplyr's generics; convert with `+as.data.frame()+` to use dplyr on a result.
+* _Frames do not survive a session._ A `+molap_frame+` saved with `+saveRDS+` or in `+.RData+` comes back invalid (it says so when printed); save the data with `+molap_write_parquet+` instead.
+* _64-bit integers are doubles_ in R (exact up to 2⁵³). Date-times are microseconds in the library and seconds in a `+POSIXct+`, exact to the microsecond for some centuries around 1970; time zones are not kept (a `+POSIXct+` is stored as its time in UTC).
+
+[[csharp]]
+== C#
+
+
+[.molap-status]#Ready · .NET 10 · macOS arm64 · not on NuGet yet#
+
+MOLAP for .NET is the library _`+Molap+`_: a thin layer over MOLAP's C library (`+libmolap+`, compiled from MOLAP's
+Kotlin sources with Kotlin/Native), so that C&#35; runs the same column store, expression language and operations as
+MOLAP on the JVM, without a JVM. Its API is shaped like the data frame libraries of .NET: a `+DataFrame+` class that
+is `+IDisposable+`, PascalCase methods, columns named by strings, filters and computed columns written as expressions in
+text, and every operation returning a new frame.
+
+[[csharp-install]]
+=== Install
+
+.Not published yet
+[CAUTION]
+====
+The library is not on NuGet yet, and the C library is built for macOS on Apple silicon only for now. Build both from
+the repository and reference the project.
+====
+
+[source,sh]
+----
+# in a checkout of the repository: the C library, api/build/bin/macosArm64/releaseShared/libmolap.dylib
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true
+
+# the .NET library and its tests (the .NET SDK 10 or later)
+cd bindings/csharp && dotnet test
+----
+
+.YourProject.csproj
+[source,xml]
+----
+<ItemGroup>
+  <ProjectReference Include="/path/to/molap/bindings/csharp/src/Molap/Molap.csproj" />
+</ItemGroup>
+----
+
+The library looks for `+libmolap+` in the path of the environment variable `+MOLAP_LIB+`, then in
+`+api/build/bin/macosArm64/releaseShared+` of the checkout above the application (or its working directory), then
+where the system looks for native libraries. Once on NuGet, the package will carry the native library of each runtime.
+
+[[csharp-a-quick-tour]]
+=== A quick tour
+
+A frame read from a CSV file has its columns' names and types inferred:
+
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=from-csv,indent=0]
+----
+
+or built from arrays, one per column, nullable arrays for missing values:
+
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=from-columns,indent=0]
+----
+
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=builder,indent=0]
+----
+
+`+ToString()+` gives the frame as a table, its shape and the types of its columns:
+
+[source,csharp]
+----
+include::{csharp}/CreatingFrames.cs[tag=print,indent=0]
+----
+
+Rows are filtered by an expression, and sorted by several columns, each in its own direction:
+
+[source,csharp]
+----
+include::{csharp}/SelectingFiltering.cs[tag=filter,indent=0]
+----
+
+[source,csharp]
+----
+include::{csharp}/Sorting.cs[tag=sort-dsl,indent=0]
+----
+
+Groups are aggregated by aggregations in text, `+function(column) as name+`:
+
+[source,csharp]
+----
+include::{csharp}/Grouping.cs[tag=group-aggregate,indent=0]
+----
+
+Joins take the columns to match, the kind of join (`+inner+` by default) and a suffix for the names in both frames:
+
+[source,csharp]
+----
+include::{csharp}/Joins.cs[tag=cantons,indent=0]
+----
+
+[source,csharp]
+----
+include::{csharp}/Joins.cs[tag=inner-left,indent=0]
+----
+
+And a wide table is one call away:
+
+[source,csharp]
+----
+include::{csharp}/Reshaping.cs[tag=pivot,indent=0]
+----
+
+[[csharp-expressions]]
+=== Expressions
+
+Filters and computed columns are written in MOLAP's <<expressions,expression language>>, the same in every
+language: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, and functions on numbers and text. A column
+computed by `+WithColumn+` is a view, computed when it is read; one of the same name is replaced in its place.
+
+[source,csharp]
+----
+include::{csharp}/Expressions.cs[tag=expression-columns,indent=0]
+----
+
+[source,csharp]
+----
+include::{csharp}/Expressions.cs[tag=field-names,indent=0]
+----
+
+A mistake in an expression throws a `+MolapException+` whose message says where it is, and an unknown column is named:
+
+[source,csharp]
+----
+include::{csharp}/Expressions.cs[tag=parse-errors,indent=0]
+----
+
+[[csharp-reading-and-writing]]
+=== Reading and writing
+
+CSV is read from a file or from text, JSON from text, Parquet from a file or from bytes; each is written back the same
+ways.
+
+[source,csharp]
+----
+include::{csharp}/ReadingWriting.cs[tag=csv,indent=0]
+----
+
+[source,csharp]
+----
+include::{csharp}/ReadingWriting.cs[tag=parquet,indent=0]
+----
+
+[[csharp-interop-with-net]]
+=== Interop with .NET
+
+[source,csharp]
+----
+include::{csharp}/Interop.cs[tag=records,indent=0]
+----
+
+[source,csharp]
+----
+include::{csharp}/Interop.cs[tag=nullable,indent=0]
+----
+
+* _Values out:_ `+GetDoubles+`, `+GetInts+`, `+GetLongs+`, `+GetBools+` (arrays of nullable values), `+GetStrings+` (`+string?[]+`), `+GetDates+` (`+DateOnly?[]+`, of a `+date+` column), `+GetDateTimes+` (`+DateTime?[]+`: of Kind Unspecified for a `+datetime+` or a `+date+`, Utc for an `+instant+`), `+GetDoubleArray+` (a `+double[]+`, NaN where missing: the fastest), `+GetColumn+` (boxed after the type of the column); `+Columns+`, `+DTypes+`, `+Height+`, `+Width+` and `+Shape+` describe the frame.
+* _Values in:_ `+DataFrame.FromColumns(("name", array), …)+` and `+DataFrameBuilder+` take arrays of `+double+`, `+int+`, `+long+`, `+bool+`, `+string+`, `+DateOnly+` (a column of type `+date+`) and `+DateTime+` (`+datetime+`, of no time zone: the date and time as written, whatever their Kind), and their nullable forms; a `+null+` is a missing value. The arrays are copied.
+* _Missing values:_ `+FillNull(column, value)+` takes a `+double+`, a `+long+` (or an `+int+`), a `+bool+` or a `+string+`; a number is converted to the class of the column (2.0 fills a column of integers with 2, 2.5 is refused there).
+* _SQL:_ `+frame.Sql(query)+` queries the frame as the table `+self+`; a `+SqlContext+` (`+IDisposable+`) registers several frames under names (`+Register+`, `+Unregister+`, `+Tables+`) and runs queries on them with `+Execute+`: SELECT with joins, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT/OFFSET, UNION/EXCEPT/INTERSECT, subqueries in FROM and WITH. The context keeps the frames registered alive. An invalid query throws a `+MolapException+` saying why and where.
+* _Memory:_ a frame holds native memory through a `+SafeHandle+`. Dispose the frames you keep (`+using var+`); a frame derived from another stays valid after that other is disposed (`+Clone()+` gives another handle on the same frame), and the frames in the middle of a chain (`+sales.Select(…).Head(2)+`) are released by the finalizer.
+* _Threads:_ frames may be read from several threads at once; every operation returns a new frame.
+* _Errors_ are `+MolapException+`s with MOLAP's message; a disposed frame throws `+ObjectDisposedException+`.
+
+Every example on this page is a test of `+examples/csharp+` (`+dotnet test+`, with xUnit).
+
+[[csharp-benchmark]]
+=== Benchmark
+
+MOLAP against _Microsoft.Data.Analysis_, the `+DataFrame+` of .NET, on the link:/benchmarks/[common benchmark] of every
+language: a million rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result
+materialised (MOLAP's views copied with `+Collect()+`) and checked against MOLAP's, in a Release build on .NET. Each
+operation runs twice to warm up, then the median of 5 runs is taken.
+
+The chart of every operation is on the link:/benchmarks/#csharp[Benchmarks] page of the site.
+
+MOLAP is faster on all 12 operations, running each on one core but for reading and writing CSV. The largest gaps
+are in sorting by category (45×: MOLAP sorts the codes of the strings' dictionary, stably, where
+Microsoft.Data.Analysis compares the strings and does not keep their order), the distinct values (16×), the join
+(12×), grouping (11× for a sum, 8.6× for three aggregates) and sorting by value (8.5×). Reading the CSV file is 8
+times faster, with the types inferred by MOLAP and given to Microsoft.Data.Analysis (whose guess for decimals is
+`+float+`, 32 bits).
+
+Writing CSV and computing a column are the closest (2× and 1.9×): MOLAP's C library formats the numbers on worker
+threads and writes the file in 159 ms, about the 175 ms of MOLAP on the JVM. Crossing into the C library costs
+little: MOLAP's times here are within about 10 % of those measured from Rust and Elixir on the same library.
+
+Run it again from `+benchmark/languages/csharp+`: `+dotnet run -c Release+`.
+
+[[csharp-limits]]
+=== Limits
+
+* _macOS on Apple silicon only_ for now: the C library is built for `+macosArm64+`. Linux and Windows will come with the NuGet package.
+* _Not on NuGet yet_.
+* _A smaller API than Kotlin's._ The library exposes the operations of the C library (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only.
+* _Dates_ in a CSV file are read as text: `+WithColumn("date", "TO_DATE(date)")+` (or `+TO_DATETIME+`) makes them dates. Times of day and time zones have no type of their own in the C API: an `+instant+` column is read as UTC.
+* _Size:_ `+libmolap.dylib+` is about 8 MB, as it carries MOLAP and the Kotlin/Native runtime.
+
+[[dart]]
+== Dart
+
+
+[.molap-status]#Ready · Dart 3 · macOS arm64 · not on pub.dev yet#
+
+MOLAP for Dart is the package _`+molap+`_: a binding with `+dart:ffi+` over MOLAP's C library (`+libmolap+`, compiled
+from MOLAP's Kotlin sources with Kotlin/Native), so that Dart runs the same column store, expression language and
+operations as MOLAP on the JVM, without a JVM. A `+DataFrame+` holds a native frame released by a `+NativeFinalizer+`
+when the object is collected, or at once by `+dispose()+`; frames are built from map literals of lists, every operation
+returns a new frame and failures throw a `+MolapException+`.
+
+[[dart-install]]
+=== Install
+
+.Not published yet
+[CAUTION]
+====
+The package is not on pub.dev yet, and the C library is built for macOS on Apple silicon only for now. Build the
+library from the repository and depend on the package by its path.
+====
+
+[source,sh]
+----
+# in a checkout of the repository: the C library, api/build/bin/macosArm64/releaseShared/libmolap.dylib
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true
+
+# the package and its tests (Dart 3.6 or later)
+cd bindings/dart && dart pub get && dart test
+----
+
+.pubspec.yaml
+[source,yaml]
+----
+dependencies:
+  molap:
+    path: /path/to/molap/bindings/dart
+----
+
+The package opens the library at the path in `+MOLAP_LIB+` (or in the directory `+MOLAP_LIB_DIR+`), else the one built in
+the checkout it is part of. A compiled executable (`+dart compile exe+`) does not know where its packages were: give it
+`+MOLAP_LIB+`.
+
+[[dart-a-quick-tour]]
+=== A quick tour
+
+A frame read from a CSV file has its columns' names and types inferred:
+
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=from-csv,indent=0]
+----
+
+or built from a map literal of lists, in order; `+null+` is a missing value:
+
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=from-columns,indent=0]
+----
+
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=builder,indent=0]
+----
+
+Rows are filtered by an expression, and sorted by several columns, each in its own direction:
+
+[source,dart]
+----
+include::{dart}/selecting_filtering_test.dart[tag=filter,indent=0]
+----
+
+[source,dart]
+----
+include::{dart}/sorting_test.dart[tag=sort-dsl,indent=0]
+----
+
+Groups are aggregated by aggregations in text, `+function(column) as name+`:
+
+[source,dart]
+----
+include::{dart}/grouping_test.dart[tag=group-aggregate,indent=0]
+----
+
+Joins take the columns to match, the kind of join (`+JoinType.inner+` by default) and a suffix for the names in both
+frames:
+
+[source,dart]
+----
+include::{dart}/joins_test.dart[tag=cantons,indent=0]
+----
+
+[source,dart]
+----
+include::{dart}/joins_test.dart[tag=inner-left,indent=0]
+----
+
+And a wide table is one call away:
+
+[source,dart]
+----
+include::{dart}/reshaping_test.dart[tag=pivot,indent=0]
+----
+
+[[dart-expressions]]
+=== Expressions
+
+Filters and computed columns are written in MOLAP's <<expressions,expression language>>, the same in every
+language: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, and functions on numbers and text. A column
+computed by `+withColumn+` is a view, computed when it is read; one of the same name is replaced in its place.
+
+[source,dart]
+----
+include::{dart}/expressions_test.dart[tag=expression-columns,indent=0]
+----
+
+[source,dart]
+----
+include::{dart}/expressions_test.dart[tag=field-names,indent=0]
+----
+
+A mistake in an expression throws a `+MolapException+` whose message says where it is:
+
+[source,dart]
+----
+include::{dart}/expressions_test.dart[tag=parse-errors,indent=0]
+----
+
+[[dart-reading-and-writing]]
+=== Reading and writing
+
+CSV is read from a file or from text, JSON from text, Parquet from a file or from a `+Uint8List+`; each is written back
+the same ways.
+
+[source,dart]
+----
+include::{dart}/reading_writing_test.dart[tag=csv,indent=0]
+----
+
+[source,dart]
+----
+include::{dart}/reading_writing_test.dart[tag=parquet,indent=0]
+----
+
+[[dart-interop-with-dart]]
+=== Interop with Dart
+
+Columns come out as lists of nullable values and go in as lists (or typed lists), so a frame moves to and from Dart
+values with a collection literal:
+
+[source,dart]
+----
+include::{dart}/creating_frames_test.dart[tag=from-objects,indent=0]
+----
+
+[source,dart]
+----
+include::{dart}/computed_columns_test.dart[tag=add-computed,indent=0]
+----
+
+[source,dart]
+----
+include::{dart}/missing_values_test.dart[tag=fill,indent=0]
+----
+
+* _Values out:_ `+doubles+`, `+ints+`, `+int32s+`, `+bools+`, `+strings+`, `+dates+` and `+dateTimes+` (lists of nullable values, dates and date-times as `+DateTime+`s in UTC), `+doublesNaN+` (a `+Float64List+`, NaN where missing), and `+frame['name']+` in the Dart type of the column; `+columns+`, `+dtypes+` (an enum `+DataType+`), `+height+`, `+width+` and `+shape+` (a record) describe the frame; `+toString()+` shows it as a table.
+* _Values in:_ `+DataFrame.fromColumns({...})+` takes lists of `+double+`, `+int+` (64 bits), `+bool+`, `+String+` and `+DateTime+` (a `+datetime+` column, of no time zone: the date and time as written), with `+null+`s; an `+Int32List+` is a 32-bit column, a `+DateList+` of `+DateTime+`s a column of dates, a list of `+int+`s and `+double+`s a column of doubles. The values are copied into MOLAP. `+fillNull+` takes an `+int+`, a `+double+`, a `+bool+` or a `+String+`, a number converted to the type of the column.
+* _SQL:_ `+frame.sql('SELECT … FROM self …')+` queries one frame; a `+SqlContext+` registers several under names (`+register+`, `+unregister+`, `+tables+`) and runs queries over them with `+execute+`.
+* _Memory:_ a frame is released when it is garbage collected, or by `+dispose()+` (after which it throws a `+StateError+`); a frame derived from another stays valid after that other is released, and `+clone()+` gives another handle on a frame, disposed on its own. A `+SqlContext+` is released the same ways, and keeps the frames registered.
+* _Isolates:_ a frame belongs to the isolate that made it.
+* _Errors:_ `+MolapException+` carries MOLAP's message.
+
+Every example on this page is a test of `+examples/dart+` (`+dart test+`).
+
+[[dart-benchmark]]
+=== Benchmark
+
+There is no widely used data frame library for Dart: the most used on pub.dev, `+ml_dataframe+`, holds data for machine
+learning and has no filter, sort, group-by or join. MOLAP is therefore measured against **what a Dart developer writes
+by hand**: a list of records, comprehensions, maps and sets, on the link:/benchmarks/[common benchmark] of every
+language: a million rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result
+materialised (MOLAP's views copied with `+collect()+`, new lists and maps in Dart) and checked against MOLAP's, on the
+Dart VM. Each operation runs twice to warm up, then the median of 5 runs is taken.
+
+The chart of every operation is on the link:/benchmarks/#dart[Benchmarks] page of the site.
+
+Hand-written Dart is not slow: a filter of a million records is a little faster than MOLAP's (19 ms against 21),
+and filtering then grouping is within 1.6 times. MOLAP is faster at the rest: 15× to 28× at sorting (the stable sort
+of `+package:collection+` for the categories, as `+List.sort+` is not stable), 15× at grouping by a sum, 25× at the
+computed column, 13× at the value counts, 6.6× at the distinct values, 3.5× at the join, and 2.9× and 2.6× at reading
+and writing the CSV file (the C library parses and formats on worker threads), with the types inferred, where the
+Dart code knows them. It also takes far less code.
+
+Run it again from `+benchmark/languages/dart+`: `+dart run bin/bench.dart+`.
+
+[[dart-limits]]
+=== Limits
+
+* _macOS on Apple silicon only_ for now: the C library is built for `+macosArm64+`. Flutter on iOS and Android, Linux and Windows will come later.
+* _Not on pub.dev yet_.
+* _A smaller API than Kotlin's._ The package exposes the operations of the C library (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only.
+* _Synchronous calls:_ every call runs on the calling isolate; run long ones in another isolate with `+Isolate.run+`, reading the file there.
+* _Dates_ in a CSV file are read as text: `+withColumn('date', 'TO_DATE(date)')+` makes them dates. A column of times of day (`+time+`) is read as text, an `+instant+` as `+DateTime+`s in UTC.
+* _Size:_ `+libmolap.dylib+` is about 8 MB, as it carries MOLAP and the Kotlin/Native runtime.
+
+[[elixir]]
+== Elixir
+
+
+[.molap-status]#Ready · Elixir 1.15+ · macOS arm64 · not on Hex yet#
+
+MOLAP for Elixir is the Mix project _`+molap+`_: a NIF in C over MOLAP's C library (`+libmolap+`, compiled from MOLAP's
+Kotlin sources with Kotlin/Native), so that Elixir runs the same column store, expression language and operations as
+MOLAP on the JVM. A frame is a `+%Molap.DataFrame{}+` holding a resource that is released when it is garbage collected;
+the functions of `+Molap+` take it first, so that they pipe, and return `+{:ok, frame}+` or `+{:error, message}+`, with a
+bang variant of each that raises.
+
+[[elixir-install]]
+=== Install
+
+.Not published yet
+[CAUTION]
+====
+The package is not on Hex yet, and the C library is built for macOS on Apple silicon only for now. Build the C
+library from the repository and depend on the project by its path.
+====
+
+[source,sh]
+----
+# in a checkout of the repository: the C library, api/build/bin/macosArm64/releaseShared/libmolap.dylib
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true
+
+# the binding and its tests (a C compiler; the NIF is built by elixir_make)
+cd bindings/elixir && mix deps.get && mix test
+----
+
+.mix.exs
+[source,elixir]
+----
+defp deps do
+  [{:molap, path: "/path/to/molap/bindings/elixir"}]
+end
+----
+
+`+mix compile+` builds the NIF (`+c_src/molap_nif.c+`) with `+make+`, linked with the `+libmolap+` named by the environment
+variable `+MOLAP_LIB+`, else the one built in the checkout. Once on Hex, the package will download a precompiled NIF with
+the native library.
+
+[[elixir-a-quick-tour]]
+=== A quick tour
+
+A frame read from a CSV file has its columns' names and types inferred:
+
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=from-csv,indent=0]
+----
+
+or built from lists, one per column, the type inferred from the values or given, `+nil+` for a missing value:
+
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=from-columns,indent=0]
+----
+
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=builder,indent=0]
+----
+
+A frame inspects as a table, its shape and the types of its columns:
+
+[source,elixir]
+----
+include::{elixir}/creating_frames_test.exs[tag=print,indent=0]
+----
+
+The functions take a frame or `+{:ok, frame}+`, so that they pipe; the first error passes through to the end:
+
+[source,elixir]
+----
+include::{elixir}/selecting_filtering_test.exs[tag=pipe,indent=0]
+----
+
+Rows are filtered by an expression, and sorted by several columns, each in its own direction:
+
+[source,elixir]
+----
+include::{elixir}/selecting_filtering_test.exs[tag=filter,indent=0]
+----
+
+[source,elixir]
+----
+include::{elixir}/sorting_test.exs[tag=sort-dsl,indent=0]
+----
+
+Groups are aggregated by aggregations in text, `+function(column) as name+`:
+
+[source,elixir]
+----
+include::{elixir}/grouping_test.exs[tag=group-aggregate,indent=0]
+----
+
+Joins take the columns to match, the kind of join (`+:inner+` by default) and a suffix for the names in both frames:
+
+[source,elixir]
+----
+include::{elixir}/joins_test.exs[tag=cantons,indent=0]
+----
+
+[source,elixir]
+----
+include::{elixir}/joins_test.exs[tag=inner-left,indent=0]
+----
+
+And a wide table is one call away:
+
+[source,elixir]
+----
+include::{elixir}/reshaping_test.exs[tag=pivot,indent=0]
+----
+
+[[elixir-expressions]]
+=== Expressions
+
+Filters and computed columns are written in MOLAP's <<expressions,expression language>>, the same in every
+language: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, and functions on numbers and text. They are
+strings, not Elixir code: no macro, no quoting, and the same text works from C&#35;, Python or Kotlin. A column computed by
+`+with_column+` is a view, computed when it is read; one of the same name is replaced in its place.
+
+[source,elixir]
+----
+include::{elixir}/expressions_test.exs[tag=expression-columns,indent=0]
+----
+
+[source,elixir]
+----
+include::{elixir}/expressions_test.exs[tag=field-names,indent=0]
+----
+
+A mistake in an expression gives `+{:error, message}+`, the message saying where it is, and an unknown column is named:
+
+[source,elixir]
+----
+include::{elixir}/expressions_test.exs[tag=parse-errors,indent=0]
+----
+
+[[elixir-reading-and-writing]]
+=== Reading and writing
+
+CSV is read from a file (`+read_csv+`) or from text (`+load_csv+`), JSON from text, Parquet from a file or from a binary
+(`+load_parquet+`); each is written back the same ways (`+to_csv+`, `+write_csv+`, `+to_json+`, `+dump_parquet+`,
+`+write_parquet+`).
+
+[source,elixir]
+----
+include::{elixir}/reading_writing_test.exs[tag=csv,indent=0]
+----
+
+[source,elixir]
+----
+include::{elixir}/reading_writing_test.exs[tag=parquet,indent=0]
+----
+
+[[elixir-interop-with-elixir]]
+=== Interop with Elixir
+
+[source,elixir]
+----
+include::{elixir}/interop_test.exs[tag=records,indent=0]
+----
+
+[source,elixir]
+----
+include::{elixir}/interop_test.exs[tag=values,indent=0]
+----
+
+* _Values out:_ `+column/2+` gives a list after the type of the column: floats (`+:nan+`, `+:infinity+` and `+:neg_infinity+` where so), integers, booleans, binaries, `+Date+`s (`+date+`), `+NaiveDateTime+`s to the microsecond (`+datetime+`) or `+DateTime+`s in UTC (`+instant+`), `+nil+` where missing; `+to_columns/1+` a map of such lists; `+names/1+`, `+dtypes/1+`, `+height/1+`, `+width/1+` and `+shape/1+` describe the frame.
+* _Values in:_ `+new/1+` takes a keyword list, a list of `+{name, values}+` or a map; integers become `+i64+`, floats `+f64+`, booleans `+bool+`, binaries `+str+`, `+Date+`s `+date+` and `+NaiveDateTime+`s `+datetime+` (a `+DateTime+` taken in UTC), unless the type is given (`+{:i32, values}+`, `+{:date, values}+`…). `+fill_null/3+` takes an integer, a float, a boolean or a string, converted to the type of the column (`+2.0+` fills integers with `+2+`, `+2.5+` is an error).
+* _SQL:_ `+sql/2+` queries a frame, the table `+self+`; a `+Molap.SQLContext+` holds several frames under names (`+new/1+`, `+register/3+`, `+unregister/2+`, `+tables/1+`, `+execute/2+`). The context is released when garbage collected and keeps its frames alive; unlike Elixir data it is mutable, `+register/3+` changing it for every term that refers to it (and returning it, so that calls pipe).
+* _Schedulers:_ every call that goes over the rows runs on the dirty CPU schedulers, so that a long operation does not block the others.
+* _Memory:_ a frame is a resource; MOLAP's memory is released when the last term referring to it is garbage collected. A frame derived from another stays valid on its own.
+
+With _Explorer_, a frame crosses as Parquet, its types and missing values kept:
+
+[source,elixir]
+----
+include::{elixir}/interop_test.exs[tag=explorer,indent=0]
+----
+
+Every example on this page is a test of `+examples/elixir+` (`+mix test+`, with ExUnit).
+
+[[elixir-benchmark]]
+=== Benchmark
+
+MOLAP against _Explorer_, the data frames of Elixir on Polars, on the link:/benchmarks/[common benchmark] of every
+language: a million rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result
+materialised (MOLAP's views copied with `+collect+`) and checked against MOLAP's. Each operation runs twice to warm up,
+then the median of 5 runs is taken.
+
+The chart of every operation is on the link:/benchmarks/#elixir[Benchmarks] page of the site.
+
+Explorer is Polars, a Rust engine that runs on every core (20 here), and it shows: Polars reads and writes CSV 19 and
+5 times faster, filters 16 times faster, and joins 5 times faster. MOLAP is faster where its column store and
+dictionaries pay off: grouping by category (1.9× for a sum and for three aggregates), the distinct values (3.1×),
+the value counts (1.5×) and the stable sort by category (1.4×, a sort of the dictionary's codes), all on one core.
+The other operations are within 3 to 4 times of Polars. These are the same proportions as against Polars in
+<<python,Python>> and <<rust,Rust>>: the NIF adds little to the time of MOLAP's C library.
+
+Where the time goes on MOLAP's side: reading and writing CSV run on worker threads in the C library, as on the JVM
+(Read CSV takes 120 ms there, 147 ms here); the filter and the join materialise their views with `+collect+`, which
+copies every column.
+
+Run it again from `+benchmark/languages/elixir+`: `+MIX_ENV=prod mix run bench.exs+`.
+
+[[elixir-limits]]
+=== Limits
+
+* _macOS on Apple silicon only_ for now: the C library is built for `+macosArm64+`. Linux will come with the Hex package.
+* _Not on Hex yet_.
+* _A smaller API than Kotlin's._ The binding exposes the operations of the C library (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only.
+* _Dates_ in a CSV file are read as text: `+with_column(df, "date", "TO_DATE(date)")+` makes them dates. Columns of times of day and of geometries come out as text.
+* _Lists:_ `+column/2+` and `+to_columns/1+` copy the values into Elixir terms, which is the slow part for millions of rows: aggregate in MOLAP first.
+
+[[rust]]
+== Rust
+
+
+[.molap-status]#Ready · Rust 2024 edition · macOS arm64 · not on crates.io yet#
+
+MOLAP for Rust is the crate _`+molap+`_: a safe layer over MOLAP's C library (`+libmolap+`, compiled from MOLAP's
+Kotlin sources with Kotlin/Native), so that Rust runs the same column store, expression language and operations as
+MOLAP on the JVM, without a JVM. A `+DataFrame+` owns its native frame and releases it when dropped; every operation
+borrows the frame, returns a new one and reports failures as a `+molap::Error+` in a `+Result+`. The `+extern "C"+`
+declarations are in the crate `+molap-sys+`, written by hand after `+molap.h+`.
+
+[[rust-install]]
+=== Install
+
+.Not published yet
+[CAUTION]
+====
+The crate is not on crates.io yet, and the C library is built for macOS on Apple silicon only for now. Build the
+library from the repository and depend on the crate by its path.
+====
+
+[source,sh]
+----
+# in a checkout of the repository: the C library, api/build/bin/macosArm64/releaseShared/libmolap.dylib
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true
+
+# the crate and its tests
+cd bindings/rust && cargo test
+----
+
+.Cargo.toml
+[source,toml]
+----
+[dependencies]
+molap = { path = "/path/to/molap/bindings/rust" }
+----
+
+The build script of `+molap-sys+` links `+libmolap+` from the directory in `+MOLAP_LIB_DIR+` (or that of the file in
+`+MOLAP_LIB+`), else from the checkout it is part of, and stops with a message saying how to build the library if it is
+missing.
+
+[[rust-a-quick-tour]]
+=== A quick tour
+
+A frame read from a CSV file has its columns' names and types inferred:
+
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=from-csv,indent=0]
+----
+
+or built from arrays or vectors, one per column, with the `+df!+` macro; `+Option+`s are missing values:
+
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=from-columns,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=builder,indent=0]
+----
+
+Rows are filtered by an expression, and sorted by several columns, each in its own direction:
+
+[source,rust]
+----
+include::{rust}/selecting_filtering.rs[tag=filter,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/sorting.rs[tag=sort-dsl,indent=0]
+----
+
+Groups are aggregated by aggregations in text, `+function(column) as name+`:
+
+[source,rust]
+----
+include::{rust}/grouping.rs[tag=group-aggregate,indent=0]
+----
+
+Joins take a `+JoinArgs+`: the columns to match, the kind of join (inner by default) and a suffix for the names in both
+frames:
+
+[source,rust]
+----
+include::{rust}/joins.rs[tag=cantons,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/joins.rs[tag=inner-left,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/joins.rs[tag=collisions,indent=0]
+----
+
+And a wide table is one call away:
+
+[source,rust]
+----
+include::{rust}/reshaping.rs[tag=pivot,indent=0]
+----
+
+[[rust-expressions]]
+=== Expressions
+
+Filters and computed columns are written in MOLAP's <<expressions,expression language>>, the same in every
+language: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, and functions on numbers and text. A column
+computed by `+with_column+` is a view, computed when it is read; one of the same name is replaced in its place.
+
+[source,rust]
+----
+include::{rust}/expressions.rs[tag=expression-columns,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/expressions.rs[tag=field-names,indent=0]
+----
+
+A mistake in an expression is an `+Error::Molap+` whose message says where it is:
+
+[source,rust]
+----
+include::{rust}/expressions.rs[tag=parse-errors,indent=0]
+----
+
+[[rust-reading-and-writing]]
+=== Reading and writing
+
+CSV is read from a file or from text, JSON from text, Parquet from a file or from bytes; each is written back the same
+ways.
+
+[source,rust]
+----
+include::{rust}/reading_writing.rs[tag=csv,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/reading_writing.rs[tag=parquet,indent=0]
+----
+
+[[rust-interop-with-rust]]
+=== Interop with Rust
+
+Columns come out as `+Vec<Option<T>>+` and go in from any `+Vec+`, array or slice of `+f64+`, `+i32+`, `+i64+`, `+bool+`, `+&str+`,
+`+String+`, `+molap::Date+` or `+molap::DateTime+`, or their `+Option+`s, so a frame moves to and from plain Rust data in a line:
+
+[source,rust]
+----
+include::{rust}/creating_frames.rs[tag=from-objects,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/computed_columns.rs[tag=add-computed,indent=0]
+----
+
+[source,rust]
+----
+include::{rust}/missing_values.rs[tag=fill,indent=0]
+----
+
+* _Values out:_ `+column_f64+`, `+column_i32+`, `+column_i64+`, `+column_bool+`, `+column_str+`, `+column_date+`, `+column_datetime+` (each a `+Vec<Option<T>>+`), `+column_f64_nan+` (a `+Vec<f64>+`, NaN where missing); `+columns+`, `+dtypes+` (an enum `+DataType+`), `+height+`, `+width+` and `+shape+` describe the frame; `+Display+` prints it as a table (`+{:.20}+` for 20 rows).
+* _Values in:_ `+df!+`, `+DataFrame::builder().column(…)+` and `+DataFrame::new(vec![Column::new(…)])+`; the values are copied into MOLAP. `+fill_null+` takes an `+f64+`, `+i32+` or `+i64+` (given the type of its column: `+2.5+` is refused in a column of integers), a `+bool+` or a string.
+* _Dates:_ `+molap::Date+` (days since 1970-01-01) and `+molap::DateTime+` (microseconds since 1970-01-01T00:00, of no time zone), small types of the crate rather than a dependency: `+from_ymd+`, `+from_ymd_hms+`, `+ymd+`, ISO text with `+Display+` and `+parse+`, and `+std::time::SystemTime+` (in UTC) for `+DateTime+`. Text holding ISO dates becomes dates with `+with_column("date", "TO_DATE(date)")+`.
+* _SQL:_ `+sales.sql("SELECT … FROM self …")+` queries one frame, a `+SqlContext+` several registered under names (`+register+`, `+unregister+`, `+tables+`, `+execute+`); a query MOLAP cannot run is an `+Error::Molap+` saying why and where.
+* _Memory:_ a frame is released when dropped; a frame derived from another stays valid after that other is dropped. `+clone+` is another handle on the same frame (nothing is copied, frames never change); a `+SqlContext+` keeps the frames registered alive and is released when dropped.
+* _Threads:_ `+DataFrame+` is `+Send+` and `+Sync+`: frames are immutable, and `+molap.h+` allows reading them from several threads at once (its errors are per thread). Share one with an `+Arc+`. A `+SqlContext+` is `+Send+`, not `+Sync+`.
+* _Errors:_ `+molap::Error::Molap+` carries MOLAP's message; `+Nul+` and `+Shape+` are refused before reaching it.
+
+Every example on this page is a test of `+examples/rust+` (`+cargo test+`).
+
+[[rust-benchmark]]
+=== Benchmark
+
+MOLAP against _Polars_, the data frame library of Rust, on the link:/benchmarks/[common benchmark] of every language:
+a million rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result materialised
+(MOLAP's views copied with `+collect()+`, Polars' lazy frames collected) and checked against MOLAP's, in a release
+build. Each operation runs twice to warm up, then the median of 5 runs is taken.
+
+The chart of every operation is on the link:/benchmarks/#rust[Benchmarks] page of the site.
+
+Polars is the fastest data frame library there is, and it runs on all 20 cores of the machine where MOLAP's C library
+runs each operation on one but for reading and writing CSV. MOLAP is faster at grouping (2.5× for a sum, 1.7× for
+three aggregates), the distinct values (3.5×), the value counts (1.6×) and the stable sort by category (1.4×: it
+sorts the codes of the strings' dictionary). Polars is faster at the rest: the filter (11×), the sort by value
+(3.8×), the join (3.2×), the filter followed by a group-by (3×), the computed column (2.9×), and reading (3.4×) and
+writing CSV (4.4×), where MOLAP's C library parses and formats on worker threads too, in 150 ms and 156 ms (on the
+JVM, MOLAP reads and writes the same file in 120 ms and 175 ms).
+
+Run it again from `+benchmark/languages/rust+`: `+cargo run --release+`.
+
+[[rust-limits]]
+=== Limits
+
+* _macOS on Apple silicon only_ for now: the C library is built for `+macosArm64+`. Linux and Windows will come with the crate on crates.io.
+* _Not on crates.io yet_.
+* _A smaller API than Kotlin's._ The crate exposes the operations of the C library (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series operations, spatial operations and live views that follow their source are in the Kotlin API only.
+* _No zero-copy exchange_ with Arrow or Polars yet: frames move through Parquet bytes or columns copied.
+* _Dates_ in a CSV file are read as text (`+TO_DATE+` converts them); times of day and time zones have no Rust type yet (an `+instant+` column is read as a `+DateTime+` in UTC). Parquet keeps date-times to the microsecond.
+* _Size:_ `+libmolap.dylib+` is about 8 MB, as it carries MOLAP and the Kotlin/Native runtime.
+
+[[swift]]
+== Swift
+
+
+[.molap-status]#Ready · Swift 6 · macOS arm64 · not published yet#
+
+MOLAP for Swift is the package _`+MOLAP+`_: a thin layer over MOLAP's C library (`+libmolap+`, compiled from MOLAP's
+Kotlin sources with Kotlin/Native), so that Swift runs the same column store, expression language and operations as
+MOLAP on the JVM, without a JVM. A `+DataFrame+` is a final class that releases its native frame when ARC frees it;
+operations are throwing methods named as Swift names them (`+filter+`, `+sorted(by:)+`, `+grouped(by:)+`, `+joined(_:on:)+`),
+each returning a new frame, and failures are `+MOLAPError+`s.
+
+[[swift-install]]
+=== Install
+
+.Not published yet
+[CAUTION]
+====
+The package is not published yet, and the C library is built for macOS on Apple silicon only for now. Build the
+library from the repository and depend on the package by its path.
+====
+
+[source,sh]
+----
+# in a checkout of the repository: the C library, api/build/bin/macosArm64/releaseShared/libmolap.dylib
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true
+
+# the package and its tests
+cd bindings/swift && swift test
+----
+
+.Package.swift
+[source,swift]
+----
+dependencies: [
+    .package(path: "/path/to/molap/bindings/swift"),
+],
+targets: [
+    // a package by path is named after its folder: "swift"
+    .target(name: "App", dependencies: [.product(name: "MOLAP", package: "swift")]),
+]
+----
+
+The package links `+libmolap+` from the directory in `+MOLAP_LIB_DIR+` (or that of the file in `+MOLAP_LIB+`), else from the
+checkout it is part of. A package of your own must not live in a folder named `+swift+` as well, or the two would have
+the same identity.
+
+[[swift-a-quick-tour]]
+=== A quick tour
+
+A frame read from a CSV file has its columns' names and types inferred:
+
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=from-csv,indent=0]
+----
+
+or built from a literal of named arrays, in order; `+nil+` is a missing value:
+
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=from-columns,indent=0]
+----
+
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=builder,indent=0]
+----
+
+Rows are filtered by an expression, and sorted by several columns, each in its own direction:
+
+[source,swift]
+----
+include::{swift}/SelectingFiltering.swift[tag=filter,indent=0]
+----
+
+[source,swift]
+----
+include::{swift}/Sorting.swift[tag=sort-dsl,indent=0]
+----
+
+Groups are aggregated by aggregations in text, `+function(column) as name+`:
+
+[source,swift]
+----
+include::{swift}/Grouping.swift[tag=group-aggregate,indent=0]
+----
+
+Joins take the columns to match, the kind of join (`+.inner+` by default) and a suffix for the names in both frames:
+
+[source,swift]
+----
+include::{swift}/Joins.swift[tag=cantons,indent=0]
+----
+
+[source,swift]
+----
+include::{swift}/Joins.swift[tag=inner-left,indent=0]
+----
+
+And a wide table is one call away:
+
+[source,swift]
+----
+include::{swift}/Reshaping.swift[tag=pivot,indent=0]
+----
+
+[[swift-expressions]]
+=== Expressions
+
+Filters and computed columns are written in MOLAP's <<expressions,expression language>>, the same in every
+language: arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+IF … THEN … ELSE+`, and functions on numbers and text. A column
+computed by `+withColumn+` is a view, computed when it is read; one of the same name is replaced in its place.
+
+[source,swift]
+----
+include::{swift}/Expressions.swift[tag=expression-columns,indent=0]
+----
+
+[source,swift]
+----
+include::{swift}/Expressions.swift[tag=field-names,indent=0]
+----
+
+A mistake in an expression throws a `+MOLAPError+` whose message says where it is:
+
+[source,swift]
+----
+include::{swift}/Expressions.swift[tag=parse-errors,indent=0]
+----
+
+[[swift-reading-and-writing]]
+=== Reading and writing
+
+CSV is read from a file (a path or a `+URL+`) or from text, JSON from text, Parquet from a file or from `+Data+`; each is
+written back the same ways.
+
+[source,swift]
+----
+include::{swift}/ReadingWriting.swift[tag=csv,indent=0]
+----
+
+[source,swift]
+----
+include::{swift}/ReadingWriting.swift[tag=parquet,indent=0]
+----
+
+[[swift-interop-with-swift]]
+=== Interop with Swift
+
+Columns come out as arrays of optionals, `+column(_:as:)+` converting to `+Double+`, `+Int+`, `+Int32+`, `+Int64+`, `+Bool+`,
+`+String+`, `+CalendarDate+` or `+Date+`, and go in as arrays of the same types, so a frame moves to and from Swift values in a line:
+
+[source,swift]
+----
+include::{swift}/CreatingFrames.swift[tag=from-objects,indent=0]
+----
+
+[source,swift]
+----
+include::{swift}/ComputedColumns.swift[tag=add-computed,indent=0]
+----
+
+[source,swift]
+----
+include::{swift}/MissingValues.swift[tag=fill,indent=0]
+----
+
+* _Values out:_ `+column(_:as:)+` (`+[T?]+`), with `+doubles(_:)+`, `+strings(_:)+`, `+dates(_:)+` and `+dateTimes(_:)+` as shorthands; `+columns+`, `+dtypes+` (an enum `+DataType+`), `+height+`, `+width+` and `+shape+` describe the frame; `+print(frame)+` shows it as a table.
+* _Values in:_ `+DataFrame([...])+` from a literal of named arrays, `+DataFrame(columns: [Column(...)])+`; `+Int+` is a 64-bit column, `+Int32+` a 32-bit one. The values are copied into MOLAP; two columns of one name are refused.
+* _Dates:_ a column of type `+date+` is a column of `+CalendarDate+`s (a day: `+CalendarDate(year: 2026, month: 3, day: 1)+` or `+CalendarDate("2026-03-01")+`, held as days since 1970-01-01, convertible to and from a `+Date+` at midnight UTC); a column of type `+datetime+` (no time zone) is a column of `+Date+`s read and written in UTC, to the microsecond. Text of ISO dates becomes dates with `+withColumn("date", "TO_DATE(date)")+`.
+* _Missing values:_ `+fillingNulls(_:with:)+` takes a `+Double+`, an `+Int+`, a `+Bool+` or a `+String+`; a number is converted to the type of the column, and an integer column refuses one that is not whole.
+* _SQL:_ `+frame.sql(query)+` queries the frame as the table `+self+`; a `+SQLContext+` (released with its last reference) holds frames under names, `+register(_:as:)+`, `+unregister(_:)+`, `+tables+`, and runs `+execute(query)+` over them. See <<sql,SQL>> for the queries supported.
+* _Memory:_ a frame is released when its last reference goes; a frame derived from another stays valid after that other is released.
+* _Concurrency:_ `+DataFrame+` is `+Sendable+`: frames are immutable, and `+molap.h+` allows reading them from several threads at once (its errors are per thread).
+* _Errors:_ `+MOLAPError+` carries MOLAP's message.
+
+Every example on this page is a test of `+examples/swift/MOLAPExamples+` (`+swift test+`, with Swift Testing).
+
+[[swift-benchmark]]
+=== Benchmark
+
+MOLAP against _TabularData_, Apple's data frame framework, on the link:/benchmarks/[common benchmark] of every language:
+a million rows (`+id+`, `+category+` of 1,000 values, `+value+`, `+qty+`), twelve operations, every result materialised
+(MOLAP's views copied with `+collect()+`, TabularData's slices made frames) and checked against MOLAP's, in a release
+build. Each operation runs twice to warm up, then the median of 5 runs is taken.
+
+The chart of every operation is on the link:/benchmarks/#swift[Benchmarks] page of the site.
+
+MOLAP is faster on all 12 operations, by 53× to 720× but for reading the CSV file: TabularData holds its rows in
+generic columns and evaluates closures row by row, so that a filter takes 1.8 s to give its slice and 2.9 s more to
+copy it into a frame, and a sort of a million rows 16 s, where MOLAP takes 22 ms and 43 ms. TabularData has no
+expressions, no mean of integers and no distinct values: those are computed in Swift around it, as a Swift developer
+would. Reading the CSV file is where the two are closest (MOLAP 2.3 times faster, its C library parsing on worker
+threads).
+
+Run it again from `+benchmark/languages/swift/MOLAPBenchmark+`: `+swift run -c release+`.
+
+[[swift-limits]]
+=== Limits
+
+* _macOS on Apple silicon only_ for now: the C library is built for `+macosArm64+`. iOS and Linux will come later.
+* _Not published yet_; the licence is that of MOLAP today (see link:/licence/[Licence]).
+* _A smaller API than Kotlin's._ The package exposes the operations of the C library (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only. On Apple platforms, Kotlin itself can also use MOLAP directly through Kotlin/Native.
+* _Dates_ in a CSV file are read as text (convert them with `+TO_DATE+`); times of day and instants of a time zone have no Swift type yet (an `+instant+` column is read as `+Date+`s, a `+time+` column as text).
+* _Size:_ `+libmolap.dylib+` is about 8 MB, as it carries MOLAP and the Kotlin/Native runtime.

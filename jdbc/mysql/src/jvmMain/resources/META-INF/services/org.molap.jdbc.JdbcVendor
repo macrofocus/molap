@@ -1,0 +1,3 @@
+org.molap.jdbc.mysql.MySqlVendor
+org.molap.jdbc.mysql.MariaDbVendor
+org.molap.jdbc.mysql.AuroraMySqlVendor

@@ -1,0 +1,2 @@
+org.molap.jdbc.trino.TrinoVendor
+org.molap.jdbc.trino.PrestoVendor

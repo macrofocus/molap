@@ -1,0 +1,16 @@
+# The Python libraries of the time-series benchmark (benchmark/timeseries/run.sh), at the versions of the other
+# benchmarks (benchmark/languages/run-all.sh for pandas, Polars and NumPy; db-benchmark's for DuckDB).
+[project]
+name = "molap-timeseries-benchmark"
+version = "0"
+requires-python = ">=3.12"
+dependencies = [
+  "pandas==3.1.2",
+  "polars==2.2.0",
+  "duckdb==2.0.1",
+  "numpy==2.5.5",
+  "pyarrow",
+]
+
+[tool.uv]
+package = false

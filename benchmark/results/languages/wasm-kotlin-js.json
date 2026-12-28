@@ -1,0 +1,24 @@
+{
+  "language": "Kotlin/Wasm",
+  "library": "MOLAP on Kotlin/JS",
+  "machine": "Apple M1 Ultra, 20 cores, macOS 27, Node.js 26.15.1",
+  "date": "2026-12-25",
+  "rows": 1000000,
+  "title": "Node.js: MOLAP on Kotlin/Wasm vs Kotlin/JS",
+  "source": "molap/benchmark/languages/wasm (./gradlew :molap-benchmark-wasm:bench)",
+  "notes": "MOLAP 2026.0.22 compiled from Kotlin to WebAssembly (Kotlin/Wasm, with WasmGC) and to JavaScript (Kotlin/JS), the same benchmark program in both (molap/benchmark/languages/wasm), on the same Node.js, one thread: the twelve operations through org.molap.api.Frame, the API of the npm package and of the C library; its filters, sorts, computed columns, joins and aggregations are views, each copied with collect() inside the timing. Read CSV includes reading the file as text. Every result checked against MOLAP's (row counts, sums, the order of the ids after the sorts, the values per category, the CSV written read back). Write CSV writes the file. Node.js with --max-old-space-size=8192 --expose-gc (a collection between runs, outside the timing); 2 warm-up runs, then the median of 5. Load average at the end of the run: 2.29.",
+  "operations": [
+    { "name": "Read CSV", "molap_ms": 316.4, "other_ms": 609.7 },
+    { "name": "Filter", "molap_ms": 7.082, "other_ms": 53.95 },
+    { "name": "Computed column", "molap_ms": 2.583, "other_ms": 27.4 },
+    { "name": "Sort by value", "molap_ms": 69.32, "other_ms": 56.4 },
+    { "name": "Sort by category", "molap_ms": 13.92, "other_ms": 17.56 },
+    { "name": "Group by, sum", "molap_ms": 10.61, "other_ms": 40.34 },
+    { "name": "Group by, 3 aggregates", "molap_ms": 20.95, "other_ms": 121.1 },
+    { "name": "Join", "molap_ms": 21.1, "other_ms": 28.89 },
+    { "name": "Filter, group by", "molap_ms": 10.84, "other_ms": 78.87 },
+    { "name": "Unique", "molap_ms": 9.242, "other_ms": 5.542 },
+    { "name": "Value counts", "molap_ms": 10.74, "other_ms": 12.66 },
+    { "name": "Write CSV", "molap_ms": 221.9, "other_ms": 211.7 }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "route": "across"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      6.1,
+      47.1
+     ],
+     [
+      6.8,
+      47.3
+     ],
+     [
+      8.0,
+      46.9
+     ],
+     [
+      10.3,
+      47.3
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "route": "two parts"
+   },
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [
+     [
+      [
+       7.3,
+       45.9
+      ],
+      [
+       7.9,
+       46.6
+      ]
+     ],
+     [
+      [
+       9.1,
+       47.6
+      ],
+      [
+       9.6,
+       46.8
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

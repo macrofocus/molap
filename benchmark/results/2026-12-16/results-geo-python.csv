@@ -1,0 +1,19 @@
+operation,geopandas_ms,geopandas_note
+read GeoJSON (50000 polygons),344.5129,pyogrio (GDAL)
+"read Shapefile (50000 polygons, LV95)",79.8546,pyogrio (GDAL)
+"read Shapefile, convert to WGS84",242.6140,to_crs (PROJ)
+reproject 50000 polygons LV95 to WGS84,166.1743,to_crs (PROJ)
+total area,0.6909,vectorized (GEOS)
+centroids,14.6712,vectorized (GEOS)
+bounds of all geometries,0.7017,vectorized (GEOS)
+intersects a query rectangle (no index),1.0217,vectorized (GEOS)
+intersects a query rectangle (build STRtree + query),6.7440,shapely STRtree
+"buffer 10 m, total area",314.3472,vectorized (GEOS)
+spatial join 200000 points within polygons,53.6082,sjoin (STRtree)
+nearest join 20000 points to polygons,136.0876,sjoin_nearest
+dissolve 5000 polygons by canton (union),114.2345,dissolve
+overlay 5000 polygons with a grid of 400 cells (intersection),48.4545,overlay
+clip 50000 polygons to a rectangle,12.5518,clip
+write GeoJSON (50000 polygons),942.8612,to_json
+read GeoParquet (50000 polygons),29.0587,read_parquet (pyarrow)
+write GeoParquet (50000 polygons),38.5615,to_parquet (pyarrow)
