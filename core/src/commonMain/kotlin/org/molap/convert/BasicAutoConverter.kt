@@ -5,8 +5,8 @@
 package org.molap.convert
 
 /**
- * Converts the texts of a column to the first type that all of them can be read as: integers, decimals, booleans, dates
- * or geometries. A column whose values share a class takes it as its type.
+ * Converts the texts of a column to the first type that all of them can be read as: integers (Int, Long if one does not
+ * fit), decimals (integers too large for a Long too), booleans, dates or geometries. A column whose values share a class takes it as its type.
  *
  * @author Luc Girardin
  */
@@ -21,6 +21,7 @@ class BasicAutoConverter : AutoConverter {
         val toDoubleTypeConverter: ToDoubleTypeConverter = ToDoubleTypeConverter()
         val toIntegerTypeConverter: ToIntegerTypeConverter =
             ToIntegerTypeConverter()
+        val toLongTypeConverter: ToLongTypeConverter = ToLongTypeConverter()
         val toDateTypeConverter : ToDateTypeConverter = ToDateTypeConverter();
         val toBooleanTypeConverter: ToBooleanTypeConverter =
             ToBooleanTypeConverter()
@@ -40,6 +41,8 @@ class BasicAutoConverter : AutoConverter {
         if (toDoubleTypeConverter.isConvertable(input)) {
             if (toIntegerTypeConverter.isConvertable(input)) {
                 output.setType(toIntegerTypeConverter.convert(input, output))
+            } else if (toLongTypeConverter.isConvertable(input)) {
+                output.setType(toLongTypeConverter.convert(input, output))
             } else {
                 output.setType(toDoubleTypeConverter.convert(input, output))
             }

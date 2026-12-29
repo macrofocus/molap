@@ -153,4 +153,68 @@ class GroupAndJoinKernelsTest {
         val other = frame("k" to LongColumn(longArrayOf(Long.MAX_VALUE, Long.MIN_VALUE)), "b" to IntColumn(intArrayOf(20, 10)))
         assertEquals(listOf(listOf<Any?>(Long.MIN_VALUE, 1, 10), listOf<Any?>(Long.MAX_VALUE, 2, 20)), rows(extremes.innerJoin(other, "k")))
     }
+
+    /**
+     * Keys of numbers of every two classes match where they are exactly of the same value, as each row of the one compared
+     * with each of the other: one key and two, held unboxed, boxed or in a dictionary, in one piece and in chunks.
+     */
+    @Test
+    fun joinsOnNumbersOfSeveralClasses() {
+        val big = 9007199254740993L // 2^53 + 1, which no Double holds
+        val whole = listOf(0, 1, 2, 3, null, 7, -4)
+        val columns = mapOf<String, DataColumn<*>>(
+            "Int" to dataColumnOf(Int::class, whole),
+            "Short" to dataColumnOf(Short::class, whole.map { it?.toShort() }),
+            "Long" to dataColumnOf(Long::class, listOf(1L, null, 2L, 3_000_000_000L, big, big - 1, Long.MIN_VALUE, Long.MAX_VALUE, 1L)),
+            "Double" to dataColumnOf(Double::class, listOf(1.0, 2.5, null, 3e9, 9007199254740992.0, -9223372036854775808.0, 9223372036854775808.0, Double.NaN, -0.0, 1.0, 0.1)),
+            "Float" to dataColumnOf(Float::class, listOf(1f, 2.5f, null, 3e9f, 0.1f, 7f)),
+            "Number" to dataColumnOf(Number::class, listOf(1, 1L, 1.0, 2.5, null, big, 3_000_000_000L)),
+            "Any" to dataColumnOf(Any::class, listOf(1, "1", 1L, 2.5, null, 3e9, true, 7)),
+            "Dictionary" to DictionaryColumn(intArrayOf(0, 1, 2, -1, 3, 0), listOf<Any?>(1, 2.5, 3_000_000_000L, "x"), Any::class),
+            "Repeated" to DictionaryColumn(intArrayOf(0, 1, 2, -1, 0), listOf<Any?>(1, 1.0, 2L), Any::class),
+        )
+        // the value of a number exactly, its class put aside; another value as it is
+        fun of(value: Any?): Any? = exactly(value)
+        fun check(l: String, r: String) {
+            val left = columns.getValue(l)
+            val right = columns.getValue(r)
+            fun side(column: DataColumn<*>, row: String) =
+                frame("k" to column, "same" to IntColumn(IntArray(column.size) { 5 }), row to IntColumn(IntArray(column.size) { it }))
+            val a = side(left, "i")
+            val b = side(right, "j")
+            val pairs = (0 until left.size).flatMap { i -> (0 until right.size).filter { j -> left[i] != null && right[j] != null && of(left[i]) == of(right[j]) }.map { j -> i to j } }
+            fun pairsOf(join: DataFrame<Int, String, Any?>) = join.readValues("i").toList().zip(join.readValues("j").toList())
+            assertEquals<List<Pair<Any?, Any?>>>(pairs, pairsOf(a.innerJoin(b.select("k", "j"), "k")), "$l x $r")
+            assertEquals<List<Pair<Any?, Any?>>>(pairs, pairsOf(a.innerJoin(b, "k", "same")), "$l x $r, two keys")
+            assertEquals(pairs.map { it.first }.distinct(), a.filterJoin(b, "k").readValues("i").toList(), "$l x $r, semi")
+            // every row of both, the keys as they were on their side: read one by one and as a column
+            val full = a.fullJoin(b.select("k", "j"), "k")
+            val expected = full.readValues("i").toList().zip(full.readValues("j").toList()).map { (i, j) -> of(if (i != null) left[(i as Number).toInt()] else right[(j as Number).toInt()]) }
+            assertEquals(expected, (0 until full.rowCount).map { of(full.getValueAt(it, "k")) }, "$l x $r, keys")
+            if (left.type in ColumnSlice.NUMERIC && right.type in ColumnSlice.NUMERIC) assertEquals(expected, full.toColumnStore().readValues("k").map { of(it) }, "$l x $r, keys copied")
+        }
+        for (l in columns.keys) for (r in columns.keys) if (l != r || l in setOf("Number", "Any", "Dictionary", "Repeated")) {
+            check(l, r)
+            ParallelGroups.forced = true
+            try { check(l, r) } finally { ParallelGroups.forced = false }
+        }
+    }
+
+    /** The keys of an outer join are of a class that holds those of both sides. */
+    @Test
+    fun classOfTheKeysOfOuterJoins() {
+        val ints = frame("k" to intColumnOf(1, 2), "a" to intColumnOf(1, 2))
+        val longs = frame("k" to longColumnOf(1L, 1234567890123456781L), "b" to intColumnOf(1, 2))
+        val doubles = frame("k" to doubleColumnOf(1.0, 2.5), "c" to intColumnOf(1, 2))
+        assertEquals(Long::class, ints.fullJoin(longs, "k").getColumnClass("k"))
+        assertEquals(listOf<Any?>(1L, 2L, 1234567890123456781L), ints.fullJoin(longs, "k").toColumnStore().readValues("k").toList())
+        assertEquals(listOf<Any?>(1L, 1234567890123456781L), ints.rightJoin(longs, "k").toColumnStore().readValues("k").toList())
+        assertEquals(Double::class, ints.fullJoin(doubles, "k").getColumnClass("k"))
+        assertEquals(listOf<Any?>(1.0, 2.0, 2.5), ints.fullJoin(doubles, "k").toColumnStore().readValues("k").toList())
+        assertEquals(Number::class, longs.fullJoin(doubles, "k").getColumnClass("k"))
+        assertEquals(listOf<Any?>(1L, 1234567890123456781L, 2.5), longs.fullJoin(doubles, "k").toColumnStore().readValues("k").toList())
+        // of the left alone, or of one class: as they are
+        assertEquals(Int::class, ints.leftJoin(longs, "k").getColumnClass("k"))
+        assertEquals(Int::class, ints.fullJoin(ints.rename("a" to "d"), "k").getColumnClass("k"))
+    }
 }

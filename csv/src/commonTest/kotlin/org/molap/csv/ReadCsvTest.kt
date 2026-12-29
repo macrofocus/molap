@@ -10,6 +10,7 @@ import org.molap.dataframe.DataFrame
 import org.molap.dataframe.DictionaryColumn
 import org.molap.dataframe.DoubleColumn
 import org.molap.dataframe.IntColumn
+import org.molap.dataframe.LongColumn
 import org.molap.dataframe.readValues
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,6 +68,9 @@ class ReadCsvTest {
             "a,b,c\r\n1,\"x, y\",\"say \"\"hi\"\"\"\n2,,\"multi\nline\"\n",
             // blanks, signs, exponents, a value beyond Int, booleans, an empty line, a missing and an extra field
             "i,d,big,flag,s,blank\n 1 ,-1.5e3,3000000000,true,x,\n\n+2,0.1,1,false,y, \n-3,.5,2,TRUE\n4,1e-30,5,false,x,,extra\n",
+            // integers of a Long: its bounds, null and quoted; beyond a Long, or with a decimal after them: Double
+            "id,bounds,quoted,beyond,late\n1,9223372036854775807,\"1234567890123456781\",1,1234567890123456781\n" +
+                "1234567890123456781,-9223372036854775808,,9223372036854775808,\n 1234567890123456782 ,+7,\"3\",2,0.5\n",
             "x\n1.0000000000000002\n123456789012345678\n0.30000000000000004\nNaN\n-0\n",
             "h,h,\n1,2,3\n",
             "only\n",
@@ -87,18 +91,20 @@ class ReadCsvTest {
 
     /**
      * Many rows: the numbers parsed and the strings coded in chunks of the rows, then put end to end, as readCsv reads
-     * them one after the other: integers until a decimal or a value beyond Int far down, a number column with a word
+     * them one after the other: integers until a decimal, a value beyond Int or one beyond Long far down, a number column with a word
      * in its last chunk (strings then), nulls in some chunks only, strings first seen in later chunks.
      */
     @Test
     fun manyRowsReadInChunksAsReadCsv() {
         val n = 20_000
         val text = buildString {
-            append("int,late,big,word,blank,name\n")
+            append("int,late,big,huge,longThenDecimal,word,blank,name\n")
             for (i in 0 until n) {
                 append(i).append(',')
                 append(if (i == n - 5) "2.5" else (i % 100).toString()).append(',')
                 append(if (i == 15_000) "3000000000" else i.toString()).append(',')
+                append(if (i == 9_000) "3000000000" else if (i == 17_000) "9223372036854775808" else i.toString()).append(',')
+                append(if (i == 100) "3000000000" else if (i == 200) "0.5" else i.toString()).append(',')
                 append(if (i == n - 1) "x" else (i * 3).toString()).append(',')
                 append(if (i in 9_000 until 9_100) "" else "7").append(',')
                 append("n").append(i / 3000).append('\n')
@@ -107,6 +113,9 @@ class ReadCsvTest {
         val expected = readCsvAsRows(text)
         val actual = ColumnStoreDataFrame.readCsv(text)
         assertEquals(n, actual.rowCount)
+        assertEquals(Long::class, actual.getColumnClass("big"))
+        assertEquals(Double::class, actual.getColumnClass("huge"))
+        assertEquals(Double::class, actual.getColumnClass("longThenDecimal"))
         for (column in expected.columns()) {
             assertEquals(expected.getColumnClass(column), actual.getColumnClass(column), column)
             for (row in 0 until n) assertEquals(expected.getValueAt(row, column), actual.getValueAt(row, column), "$column at $row")
@@ -148,6 +157,23 @@ class ReadCsvTest {
         val df = ColumnStoreDataFrame.readCsv("a,,1,1\n1,2,3,4\n")
         assertEquals(listOf("a", "1", "1-0", "1-0-0"), df.columns().toList())
         assertEquals(listOf(1, 2, 3, 4), df.columns().map { df.getValueAt(0, it) })
+    }
+
+    /** Identifiers of 19 digits, which a Double would round to the same number, keep all their digits. */
+    @Test
+    fun longIdentifiersKeepTheirDigits() {
+        val ids = listOf(1234567890123456781L, 1234567890123456782L, 1234567890123456783L)
+        val text = "id\n" + ids.joinToString("\n") + "\n"
+        val df = ColumnStoreDataFrame.readCsv(text)
+        assertEquals(LongColumn::class, df.dataColumn("id")::class)
+        assertEquals(ids, df.readValues("id").toList())
+        assertEquals(ids, DataFrame.readCsv(text).readValues("id").toList())
+        // an Int until one does not fit; the first and last of a Long
+        assertEquals(IntColumn::class, ColumnStoreDataFrame.readCsv("id\n2147483647\n-2147483648\n").dataColumn("id")::class)
+        assertEquals(listOf(1L, 2147483648L), ColumnStoreDataFrame.readCsv("id\n1\n2147483648\n").readValues("id").toList())
+        assertEquals(listOf(Long.MIN_VALUE, null, Long.MAX_VALUE), ColumnStoreDataFrame.readCsv("id,x\n${Long.MIN_VALUE},1\n,1\n${Long.MAX_VALUE},1\n").readValues("id").toList())
+        // beyond a Long, a Double as before
+        assertEquals(DoubleColumn::class, ColumnStoreDataFrame.readCsv("id\n1\n9223372036854775808\n").dataColumn("id")::class)
     }
 
     @Test

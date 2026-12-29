@@ -401,9 +401,9 @@ private class ParsedDataFrame<R, C>(
 }
 
 /**
- * The strings as integers if they all are, else as decimals if they all are (blank ones and nulls null), as
- * [BasicAutoConverter] makes them (String.toInt, String.toDouble, but correctly rounded on every platform); null if a
- * value is not a string, a string not a number, or none is a number.
+ * The strings as integers if they all are (Int, Long if one does not fit), else as decimals if they all are (blank ones
+ * and nulls null), as [BasicAutoConverter] makes them (String.toInt, String.toLong, String.toDouble, but correctly
+ * rounded on every platform); null if a value is not a string, a string not a number, or none is a number.
  */
 internal fun numbersOfTexts(values: Array<Any?>): DataColumn<*>? {
     val n = values.size
@@ -423,20 +423,23 @@ internal fun numbersOfTexts(values: Array<Any?>): DataColumn<*>? {
 private const val TEXT_CHUNK = 8192
 
 /**
- * The numbers of the texts of a chunk of rows: as integers ([ints]) if they all are, else as decimals ([doubles]);
- * [failed] if a value is not a string or not a number.
+ * The numbers of the texts of a chunk of rows: as integers ([ints], [longs] if one does not fit an Int) if they all are,
+ * else as decimals ([doubles]): one of the three; [failed] if a value is not a string or not a number.
  *
  * @author Luc Girardin
  */
-internal class ParsedChunk(val ints: IntArray?, val doubles: DoubleArray?, val nulls: BooleanArray?, val hasValue: Boolean, val failed: Boolean)
+internal class ParsedChunk(val ints: IntArray?, val longs: LongArray?, val doubles: DoubleArray?, val nulls: BooleanArray?, val hasValue: Boolean, val failed: Boolean) {
+    val size: Int get() = ints?.size ?: longs?.size ?: doubles?.size ?: 0
+}
 
-private val FAILED_CHUNK = ParsedChunk(null, null, null, false, true)
+private val FAILED_CHUNK = ParsedChunk(null, null, null, null, false, true)
 
 /** [numbersOfTexts] of values[from until to]. */
 private fun numbersOfTexts(values: Array<Any?>, from: Int, to: Int): ParsedChunk {
     val n = to - from
     var chars = CharArray(32)
     var ints: IntArray? = IntArray(n)
+    var longs: LongArray? = null
     var doubles: DoubleArray? = null
     var nulls: BooleanArray? = null
     var hasValue = false
@@ -464,21 +467,40 @@ private fun numbersOfTexts(values: Array<Any?>, from: Int, to: Int): ParsedChunk
                 ints[r] = v.toInt()
                 continue
             }
+            val long = NumberText.parseLong(chars, start, end)
+            if (NumberText.isLong(long, chars, start, end)) {
+                val l = LongArray(n)
+                for (q in 0 until r) l[q] = ints[q].toLong()
+                l[r] = long
+                longs = l
+                ints = null
+                continue
+            }
             val d = DoubleArray(n)
             for (q in 0 until r) d[q] = ints[q].toDouble()
             doubles = d
             ints = null
+        } else if (longs != null) {
+            val long = NumberText.parseLong(chars, start, end)
+            if (NumberText.isLong(long, chars, start, end)) {
+                longs[r] = long
+                continue
+            }
+            val d = DoubleArray(n)
+            for (q in 0 until r) d[q] = longs[q].toDouble()
+            doubles = d
+            longs = null
         }
         val d = NumberText.parseDouble(chars, start, end)
         if (d.isNaN() && !text!!.contains("NaN")) return FAILED_CHUNK
         doubles!![r] = d
     }
-    return ParsedChunk(ints, doubles, nulls, hasValue, false)
+    return ParsedChunk(ints, longs, doubles, nulls, hasValue, false)
 }
 
 /**
- * The chunks of numbers of [n] rows put end to end: integers if all are, else decimals (the integers of the chunks of
- * integers as decimals), nulls where a chunk has them; null if a chunk failed or none has a value.
+ * The chunks of numbers of [n] rows put end to end: integers if all are (Long if a chunk is), else decimals (the integers
+ * of the chunks of integers as decimals), nulls where a chunk has them; null if a chunk failed or none has a value.
  */
 internal fun combineNumbers(parts: List<ParsedChunk>, n: Int): DataColumn<*>? {
     if (parts.any { it.failed } || parts.none { it.hasValue }) return null
@@ -486,9 +508,8 @@ internal fun combineNumbers(parts: List<ParsedChunk>, n: Int): DataColumn<*>? {
     val nulls = if (!anyNulls) null else if (parts.size == 1) parts[0].nulls else BooleanArray(n).also { all ->
         var at = 0
         for (part in parts) {
-            val size = part.ints?.size ?: part.doubles!!.size
             part.nulls?.copyInto(all, at)
-            at += size
+            at += part.size
         }
     }
     val mask = nulls?.let { flags -> flagMask(flags) }
@@ -499,13 +520,27 @@ internal fun combineNumbers(parts: List<ParsedChunk>, n: Int): DataColumn<*>? {
         for (part in parts) { part.ints!!.copyInto(ints, at); at += part.ints.size }
         return IntColumn(ints, mask)
     }
+    if (parts.all { it.doubles == null }) {
+        if (parts.size == 1) return LongColumn(parts[0].longs!!, mask)
+        val longs = LongArray(n)
+        var at = 0
+        for (part in parts) {
+            val ints = part.ints
+            if (ints != null) for (k in ints.indices) longs[at + k] = ints[k].toLong() else part.longs!!.copyInto(longs, at)
+            at += part.size
+        }
+        return LongColumn(longs, mask)
+    }
     if (parts.size == 1) return DoubleColumn(parts[0].doubles!!, mask)
     val doubles = DoubleArray(n)
     var at = 0
     for (part in parts) {
         val ints = part.ints
-        if (ints != null) { for (k in ints.indices) doubles[at + k] = ints[k].toDouble(); at += ints.size }
-        else { part.doubles!!.copyInto(doubles, at); at += part.doubles.size }
+        val longs = part.longs
+        if (ints != null) for (k in ints.indices) doubles[at + k] = ints[k].toDouble()
+        else if (longs != null) for (k in longs.indices) doubles[at + k] = longs[k].toDouble()
+        else part.doubles!!.copyInto(doubles, at)
+        at += part.size
     }
     return DoubleColumn(doubles, mask)
 }

@@ -98,6 +98,33 @@ class FrameTest {
         assertEquals(4, sales.join(cantons, arrayOf("city"), "semi").rowCount)
     }
 
+    /**
+     * Identifiers of 19 digits that differ by their last one stay apart, read from CSV as from JSON: grouped, joined
+     * (also with a column of small ones, Int) and written.
+     */
+    @Test
+    fun longIdentifiers() {
+        val ids = listOf("1234567890123456781", "1234567890123456782", "1234567890123456783")
+        val csv = "id,v\n" + ids.joinToString("") { "$it,1\n" }
+        val orders = Frame.readCsv(csv)
+        assertEquals(Long::class, orders.dataFrame.getColumnClass("id"))
+        assertEquals(3, orders.groupBy("id").agg("count()").rowCount)
+        assertEquals(csv, orders.toCsv())
+        assertEquals(0, Frame.readCsv("id,l\n${ids[0]},A").join(Frame.readCsv("id,r\n${ids[1]},B"), arrayOf("id")).rowCount)
+        assertEquals(1, orders.join(Frame.readCsv("id,r\n${ids[1]},B"), arrayOf("id")).rowCount)
+        val json = Frame.readJson(ids.joinToString(",", "[", "]") { "{\"id\":$it}" })
+        assertEquals(3, orders.join(json, arrayOf("id")).rowCount)
+        // a file whose identifiers all fit an Int, another where one does not
+        val small = Frame.readCsv("id,a\n1,x\n2,y")
+        val large = Frame.readCsv("id,b\n1,z\n3000000000,w")
+        assertEquals(1, small.join(large, arrayOf("id")).rowCount)
+        assertEquals(1, large.join(small, arrayOf("id")).rowCount)
+        // with another key, with decimals, and the identifiers of both kept whole
+        assertEquals(1, Frame.readCsv("id,k\n1,5\n2,5").join(Frame.readCsv("id,k,b\n1,5,z\n3000000000,5,w"), arrayOf("id", "k")).rowCount)
+        assertEquals(2, large.join(Frame.readCsv("id,c\n1.0,z\n3000000000.0,w\n2.5,v"), arrayOf("id")).rowCount)
+        assertEquals("id\n1\n2\n3000000000\n", small.join(large, arrayOf("id"), "full").select("id").collect().toCsv())
+    }
+
     @Test
     fun reshape() {
         val wide = sales.pivot(arrayOf("city"), "product", "quantity", "sum").sort(arrayOf("city"))

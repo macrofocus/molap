@@ -7,6 +7,7 @@ package org.molap.sql
 import org.molap.dataframe.ColumnSlice
 import org.molap.dataframe.ColumnStoreDataFrame
 import org.molap.dataframe.columnSlice
+import org.molap.dataframe.exactly
 import org.molap.dataframe.filterRows
 import org.molap.dataframe.toColumnStore
 

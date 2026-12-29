@@ -444,7 +444,7 @@ Java library are marked JVM.
 === CSV
 
 `+readCsv+` reads RFC 4180 text: quoted fields, line breaks within them, another delimiter. Empty fields are nulls.
-Integers become `+Int+`, decimals `+Double+`, and the other columns are passed to an `+AutoConverter+` (booleans,
+Integers become `+Int+`, or `+Long+` if one does not fit (identifiers keep all their digits), decimals `+Double+`, and the other columns are passed to an `+AutoConverter+` (booleans,
 geometries) or kept as strings.
 
 [.tabs]
@@ -2274,7 +2274,8 @@ caches every level it computes.
 == Joins
 
 
-Joins match the rows of two frames by the values of their key columns. The result is a view: it joins again when
+Joins match the rows of two frames by the values of their key columns; numbers of different types match if they are
+exactly equal (`+1+` and `+1.0+`). The result is a view: it joins again when
 either frame changes. The examples join the sales with a table of cantons, which knows Winterthur (without sales)
 but not Lucerne:
 

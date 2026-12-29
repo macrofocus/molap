@@ -48,6 +48,33 @@ object NumberText {
         return if (value < Int.MIN_VALUE || value > Int.MAX_VALUE) NOT_AN_INT else value.toInt().toLong()
     }
 
+    /** What [parseLong] gives for a text that is not an integer of a Long, and for Long.MIN_VALUE: [isLong] tells them apart. */
+    const val NOT_A_LONG: Long = Long.MIN_VALUE
+
+    /**
+     * The integer of the text from [start] until [end] (not blank), as String.toLong (ASCII digits parsed here, others by
+     * it), [NOT_A_LONG] if none or out of range.
+     */
+    fun parseLong(s: CharArray, start: Int, end: Int): Long {
+        val from = if (s[start] == '-' || s[start] == '+') start + 1 else start
+        val negative = s[start] == '-'
+        // at most 15 digits exact in a double, where a Long is an object (Kotlin/JS); 18 in a Long
+        if (from == end || end - from > (if (longsAreObjects) 15 else 18) || digitsEnd(s, from, end) != end) {
+            return s.concatToString(start, end).toLongOrNull() ?: NOT_A_LONG
+        }
+        if (longsAreObjects) {
+            var value = 0.0
+            for (i in from until end) value = value * 10 + (s[i] - '0')
+            return (if (negative) -value else value).toLong()
+        }
+        val value = digitsValue(s, from, end, 0L)
+        return if (negative) -value else value
+    }
+
+    /** Whether [value], what [parseLong] gave for the text from [start] until [end], is its integer: not [NOT_A_LONG], or the text that of Long.MIN_VALUE. */
+    fun isLong(value: Long, s: CharArray, start: Int, end: Int): Boolean =
+        value != NOT_A_LONG || (s[start] == '-' && s.concatToString(start, end).toLongOrNull() != null)
+
     /**
      * The number of the text from [start] until [end] (not blank), as String.toDouble, NaN if none: the plain decimals of
      * at most 2^53 as a mantissa and 22 as a power of ten parsed here exactly (Clinger's fast path: one correctly rounded

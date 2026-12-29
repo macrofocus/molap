@@ -502,7 +502,9 @@ class FurtherOperationsTest {
         val decimals = List(500) { if (it % 50 == 0) null else if (it % 70 == 0) "  " else (random.nextDouble() * 2000 - 1000).toString() }
         val samples = mapOf(
             "ints" to listOf("1", " 2", "-3 ", null, "", "+4", "2147483647"),
-            "big" to listOf("1", "2147483648"),
+            "big" to listOf("1", "2147483648", null, " ", "-9223372036854775808", " 1234567890123456781"),
+            "beyond" to listOf("1", "2147483648", "9223372036854775808"),
+            "bigThenDecimal" to listOf("1", "2147483648", "0.5"),
             "mixed" to listOf("1", "2.5", "1e3", "-0.0", "NaN", ".5", "7."),
             "decimals" to decimals,
             "text" to listOf("1", "x"),
@@ -520,7 +522,9 @@ class FurtherOperationsTest {
             classes[column] = fast.getColumnClass(column)
         }
         assertEquals(Int::class, classes["ints"])
-        assertEquals(Double::class, classes["big"])
+        assertEquals(Long::class, classes["big"])
+        assertEquals(Double::class, classes["beyond"])
+        assertEquals(Double::class, classes["bigThenDecimal"])
         assertEquals(Double::class, classes["mixed"])
         assertEquals(Boolean::class, classes["booleans"])
     }

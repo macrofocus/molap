@@ -16,6 +16,7 @@ import org.molap.dataframe.NullMask
 import org.molap.dataframe.StillFrame
 import org.molap.dataframe.columnSlice
 import org.molap.dataframe.doubleChunks
+import org.molap.dataframe.exactly
 import org.molap.dataframe.filterRows
 import org.molap.dataframe.groups
 import org.molap.dataframe.longsAreObjects
@@ -23,14 +24,13 @@ import org.molap.dataframe.overChunks
 import org.molap.dataframe.readValues
 import org.molap.dataframe.withComputedColumn
 import org.molap.subset.RangeOrder
-import kotlin.math.floor
 import kotlin.reflect.KClass
 
 /**
  * This data frame, to group, match or sort its rows by the [columns] now: with their numbers that are equal in SQL the same, which are
- * apart in the groups, joins and sorts of data frames. A 0.0 for each -0.0, and in a column of numbers of several classes each as
- * [exactly] gives it, as in the columns [matched], whatever they hold, to match them with those of another data frame. This one itself
- * if there is nothing to do, as nearly always.
+ * apart in the groups and sorts of data frames (their joins match those of two classes, but not a -0.0 with a 0.0 of one class). A 0.0
+ * for each -0.0, and in a column of numbers of several classes each as [exactly] gives it, as in the columns [matched], whatever they
+ * hold, to match them with those of another data frame. This one itself if there is nothing to do, as nearly always.
  */
 internal fun AnyFrame.withEqualNumbers(columns: List<String>, matched: Set<String> = emptySet()): AnyFrame {
     // one of the moment, without listeners that a view would leave on what changes
@@ -76,18 +76,6 @@ private fun recoded(slice: ColumnSlice, column: DictionaryColumn<*>, type: KClas
 
 /** The [value], 0.0 of -0.0. */
 private fun unsigned(value: Any?): Any? = if (isSignedZero(value)) (if (value is Double) 0.0 else 0f) else value
-
-/** The [value], a whole number as a Long and another one as a Double, so that numbers of the same value are equal. */
-internal fun exactly(value: Any?): Any? = when (value) {
-    is Long -> value
-    // before the whole numbers: in JavaScript any number but a Long is an Int, 2.5 too
-    is Double, is Float -> (value as Number).toDouble().let { if (it == floor(it) && it >= -LONGS && it < LONGS) it.toLong() else it }
-    is Int, is Short, is Byte -> (value as Number).toLong()
-    else -> value
-}
-
-/** 2 to the power of 63: every whole Double from the negative of it to below it is that of a Long. */
-private const val LONGS = 9223372036854775808.0
 
 /** Whether a column of the class [type] can hold numbers of several classes. */
 internal fun isOpenToNumbers(type: KClass<*>): Boolean = type == Number::class || RangeOrder.isOpen(type)

@@ -32,6 +32,7 @@ import org.molap.dataframe.withAtMost
 import org.molap.dataframe.withComputedColumn
 import org.molap.dataframe.withTypes
 import org.molap.dataframe.DataColumnBuilder
+import org.molap.dataframe.exactly
 import org.molap.expression.ColumnExpression
 import org.molap.expression.Expression
 import org.molap.expression.ExpressionParser

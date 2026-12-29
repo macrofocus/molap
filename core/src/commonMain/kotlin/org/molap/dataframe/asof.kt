@@ -129,7 +129,7 @@ internal class AsofMatch<C>(
             val rightSlice = right.columnSlice(rightBy[0])
             val l = leftSlice?.column as? DictionaryColumn<*>
             val r = rightSlice?.column as? DictionaryColumn<*>
-            if (leftSlice != null && rightSlice != null && l != null && r != null) {
+            if (leftSlice != null && rightSlice != null && l != null && r != null && !areOfSeveralNumbers(l.type, r.type)) {
                 val rightCodes = r.codes
                 val rights = headsInChunks(m) { j -> val a = rightSlice.address(j); if (a < 0) -1 else rightCodes[a] }
                 // the dictionary's values distinct: one code each

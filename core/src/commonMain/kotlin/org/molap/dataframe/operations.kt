@@ -888,9 +888,10 @@ enum class JoinType {
 }
 
 /**
- * The rows of both data frames with the same values in the columns [on] (the same keys in both), numbered from 0: the
- * columns of this data frame then those of [other] but [on]. A column of [other] whose key is also in this data frame
- * is given the key [onCollision] returns (by default it fails).
+ * The rows of both data frames with the same values in the columns [on] (the same keys in both; numbers of different
+ * classes match if exactly of the same value, as 1, 1L and 1.0), numbered from 0: the columns of this data frame then
+ * those of [other] but [on]. A column of [other] whose key is also in this data frame is given the key [onCollision]
+ * returns (by default it fails).
  */
 fun <C> DataFrame<*, C, *>.innerJoin(other: DataFrame<*, C, *>, vararg on: C, onCollision: (C) -> C = ::collision): DataFrame<Int, C, Any?> =
     JoinDataFrame(this, other, on.asList(), on.asList(), JoinType.INNER, onCollision)
@@ -1330,23 +1331,31 @@ private fun keepRows(heads: IntArray, from: Int, to: Int, sign: Int, rows: IntAr
 
 /**
  * For each row of [left], the first row of [right] with the same values in the columns [leftOn] (of the left) and
- * [rightOn] (of the right), -1 if none (a key with a null matching none); then for each row of the right, the next one
+ * [rightOn] (of the right), numbers of different classes equal if exactly of the same value, -1 if none (a key with a null
+ * matching none); then for each row of the right, the next one
  * of the same key (-1: none): the matching rows in their order.
  */
 internal fun <C> joinHeads(left: DataFrame<*, C, *>, right: DataFrame<*, C, *>, leftOn: List<C>, rightOn: List<C>): JoinHeads {
+    val exact = BooleanArray(rightOn.size) { areOfSeveralNumbers(left.getColumnClass(leftOn[it]), right.getColumnClass(rightOn[it])) }
     if (rightOn.size == 1) {
         val rightSlice = right.columnSlice(rightOn[0])
         if (rightSlice?.column is IntColumn) left.columnSlice(leftOn[0])?.let { leftSlice -> uniqueJoinHeads(leftSlice, rightSlice)?.let { return it } }
         // a key of integers on both sides (Int or Long): matched unboxed
-        val rightIntegers = right.integerKeys(rightOn[0])
-        val leftIntegers = if (rightIntegers != null) left.integerKeys(leftOn[0]) else null
+        var rightIntegers = right.integerKeys(rightOn[0])
+        var leftIntegers = if (rightIntegers != null || exact[0]) left.integerKeys(leftOn[0]) else null
+        // integers on one side, on the other numbers (or values) of another class: only its whole ones match
+        if (exact[0]) {
+            if (leftIntegers == null && rightIntegers != null) leftIntegers = left.wholeKeys(leftOn[0])
+            else if (rightIntegers == null && leftIntegers != null) rightIntegers = right.wholeKeys(rightOn[0])
+        }
         if (rightIntegers != null && leftIntegers != null) return partitionedJoinHeads(leftIntegers, rightIntegers) ?: integerJoinHeads(leftIntegers, rightIntegers)
     }
-    if (rightOn.size == 1) dictionaryJoinHeads(left, right, leftOn[0], rightOn[0])?.let { return it }
+    if (rightOn.size == 1) dictionaryJoinHeads(left, right, leftOn[0], rightOn[0], exact[0])?.let { return it }
     val rightKeys = rightOn.map { right.readValues(it) }
     val rightCount = right.rowCount
     val single = rightOn.size == 1
-    fun rightKey(i: Int): Any? = if (single) rightKeys[0][i] else rightKeys.map { it[i] }
+    fun key(k: Int, value: Any?): Any? = if (exact[k]) exactly(value) else value
+    fun rightKey(i: Int): Any? = if (single) key(0, rightKeys[0][i]) else List(rightKeys.size) { key(it, rightKeys[it][i]) }
     val firsts = FirstRows(rightCount)
     val next = noRows(rightCount)
     // the last one first
@@ -1359,7 +1368,7 @@ internal fun <C> joinHeads(left: DataFrame<*, C, *>, right: DataFrame<*, C, *>, 
         val distinct = dictionary.dictionary
         val byCode = IntArray(distinct.size)
         // (not in blocks: the time of a lookup, bound by the memory, does not tell when it is compiled)
-        overChunks(distinct.size, fineChunksOf(distinct.size)) { _, from, to -> for (code in from until to) byCode[code] = firsts[distinct[code]] }
+        overChunks(distinct.size, fineChunksOf(distinct.size)) { _, from, to -> for (code in from until to) byCode[code] = firsts[key(0, distinct[code])] }
         return headsInChunks(leftCount) { i ->
             val a = leftSlice.address(i)
             val code = if (a < 0) -1 else dictionary.codes[a]
@@ -1370,10 +1379,10 @@ internal fun <C> joinHeads(left: DataFrame<*, C, *>, right: DataFrame<*, C, *>, 
         // the map only read: from any thread
         return headsInChunks(leftCount) { i ->
             if (single) {
-                leftKeys[0][i]?.let { firsts[it] } ?: -1
+                leftKeys[0][i]?.let { firsts[key(0, it)] } ?: -1
             } else {
-                val key = leftKeys.map { it[i] }
-                if (key.any { it == null }) -1 else firsts[key]
+                val keys = List(leftKeys.size) { key(it, leftKeys[it][i]) }
+                if (keys.any { it == null }) -1 else firsts[keys]
             }
         }.let { JoinHeads(it, next, rightCount) }
     }
@@ -1451,13 +1460,15 @@ private class FirstRows(capacity: Int) {
 /**
  * [joinHeads] for a key held in a dictionary on both sides: the first and next rows of each code of the right from its
  * codes, the codes of the right by value from its dictionary, and each distinct value of the left looked up once, in
- * chunks (the map only read: from any thread). Null if not so held.
+ * chunks (the map only read: from any thread); the values compared by [exactly] if [exact]. Null if not so held, or if two
+ * values of the dictionary of the right are then the same.
  */
-private fun <C> dictionaryJoinHeads(left: DataFrame<*, C, *>, right: DataFrame<*, C, *>, leftOn: C, rightOn: C): JoinHeads? {
+private fun <C> dictionaryJoinHeads(left: DataFrame<*, C, *>, right: DataFrame<*, C, *>, leftOn: C, rightOn: C, exact: Boolean): JoinHeads? {
     val leftSlice = left.columnSlice(leftOn) ?: return null
     val rightSlice = right.columnSlice(rightOn) ?: return null
     val l = leftSlice.column as? DictionaryColumn<*> ?: return null
     val r = rightSlice.column as? DictionaryColumn<*> ?: return null
+    if (exact && r.dictionary.mapTo(HashSet()) { exactly(it) }.size < r.dictionary.size) return null
     val rightCount = rightSlice.size
     val firstOfCode = noRows(r.dictionary.size)
     val lastOfCode = IntArray(r.dictionary.size)
@@ -1477,11 +1488,11 @@ private fun <C> dictionaryJoinHeads(left: DataFrame<*, C, *>, right: DataFrame<*
     }
     // the dictionary's values distinct: one code each
     val codeOf = HashMap<Any?, Int>(r.dictionary.size * 2)
-    for (code in r.dictionary.indices) if (firstOfCode[code] >= 0) codeOf[r.dictionary[code]] = code
+    for (code in r.dictionary.indices) if (firstOfCode[code] >= 0) codeOf[r.dictionary[code].let { if (exact) exactly(it) else it }] = code
     val leftValues = l.dictionary
     val byCode = IntArray(leftValues.size)
     overChunks(leftValues.size, fineChunksOf(leftValues.size)) { _, from, to ->
-        for (code in from until to) byCode[code] = codeOf[leftValues[code]]?.let { firstOfCode[it] } ?: -1
+        for (code in from until to) byCode[code] = codeOf[leftValues[code].let { if (exact) exactly(it) else it }]?.let { firstOfCode[it] } ?: -1
     }
     val leftCodes = l.codes
     return headsInChunks(leftSlice.size) { i ->
@@ -1952,6 +1963,8 @@ private class JoinDataFrame<C>(
         val fromLeft: Map<C, C> = emptyMap(),
         /** The distance of each row's pair ([distanceInto]), NaN where unpaired. */
         val distances: DoubleColumn? = null,
+        /** The classes of the columns of keys that are not those of the left ([keyClasses]). */
+        val keyClasses: Map<C, KClass<*>> = emptyMap(),
     )
 
     init {
@@ -1963,6 +1976,19 @@ private class JoinDataFrame<C>(
 
     // which rows match depends on the values
     override val valuesOnly: Boolean get() = false
+
+    /**
+     * Where rows of the right only are kept, the classes of the columns of keys whose numbers are of another class on the
+     * right than on the left: one that holds both ([exactClass]).
+     */
+    private fun keyClasses(): Map<C, KClass<*>> {
+        if (type != JoinType.RIGHT && type != JoinType.FULL) return emptyMap()
+        val classes = HashMap<C, KClass<*>>()
+        for (k in leftOn.indices) {
+            if (leftOn[k] !in classes) exactClass(left.getColumnClass(leftOn[k]), right.getColumnClass(rightOn[k]))?.let { classes[leftOn[k]] = it }
+        }
+        return classes
+    }
 
     override fun computeLayout(): Layout<C> {
         val keepLeft = type == JoinType.LEFT || type == JoinType.FULL
@@ -2069,7 +2095,7 @@ private class JoinDataFrame<C>(
         }
         val distanceColumn = distances?.toDoubleArray()?.let { d -> DoubleColumn(d, NullMask.of(d.size) { d[it].isNaN() }) }
         require(keys.toSet().size == keys.size) { "The join would have a column twice: $keys" }
-        return Layout(leftArray, rightArray, DefaultUniqueIndex(keys), fromRight, leftOnly, fromLeft, distanceColumn)
+        return Layout(leftArray, rightArray, DefaultUniqueIndex(keys), fromRight, leftOnly, fromLeft, distanceColumn, keyClasses())
     }
 
     override val rowIndex: UniqueIndex<Int> get() = IntegerRangeUniqueIndex(0, layout.rightRows.size - 1)
@@ -2078,7 +2104,7 @@ private class JoinDataFrame<C>(
 
     override fun getColumnClass(column: C): KClass<*> =
         if (distanceInto != null && column == distanceInto) Double::class
-        else layout.fromRight[column]?.let { right.getColumnClass(it) } ?: left.getColumnClass(layout.fromLeft[column] ?: column)
+        else layout.fromRight[column]?.let { right.getColumnClass(it) } ?: layout.keyClasses[column] ?: left.getColumnClass(layout.fromLeft[column] ?: column)
 
     override fun getColumnName(column: C): String? {
         if (distanceInto != null && column == distanceInto) return column.toString()
@@ -2101,7 +2127,7 @@ private class JoinDataFrame<C>(
             if (address < 0) null else (right as DataFrame<Any?, C, *>).getValueAt(right.getRowKey(address), original)
         } else {
             val address = layout.leftRows.let { if (it == null) row else it[row] }
-            if (address < 0) {
+            val value = if (address < 0) {
                 // a row of the right only: its keys those of the right, the other columns of the left null
                 val k = leftOn.indexOf(column)
                 @Suppress("UNCHECKED_CAST")
@@ -2110,6 +2136,7 @@ private class JoinDataFrame<C>(
                 @Suppress("UNCHECKED_CAST")
                 (left as DataFrame<Any?, C, *>).getValueAt(left.getRowKey(address), layout.fromLeft[column] ?: column)
             }
+            layout.keyClasses[column]?.let { ofExactClass(value, it) } ?: value
         }
     }
 
@@ -2119,7 +2146,7 @@ private class JoinDataFrame<C>(
         val original = layout.fromRight[column]
         if (original != null) return right.columnSlice(original)?.remap(layout.rightRows)
         // the keys of the rows of the right only come from the right: read cell by cell
-        if (!layout.leftOnly && column in leftOn) return null
+        if (column in leftOn && (!layout.leftOnly || column in layout.keyClasses)) return null
         return left.columnSlice(layout.fromLeft[column] ?: column)?.let { slice -> layout.leftRows?.let { slice.remap(it) } ?: slice }
     }
 }

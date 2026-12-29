@@ -455,6 +455,10 @@ class ChunkedKernelsTest {
             List(n) { it.toString() },
             // integers, a decimal in a later chunk
             List(n) { if (it == 250) "0.5" else (it - 100).toString() },
+            // integers, one of a Long in a later chunk, then a decimal or one beyond a Long in another
+            List(n) { if (it == 150) "1234567890123456781" else it.toString() },
+            List(n) { if (it == 150) "1234567890123456781" else if (it == 250) "0.5" else it.toString() },
+            List(n) { if (it == 150) "1234567890123456781" else if (it == 250) "9223372036854775808" else if (it < 50) null else it.toString() },
             // blanks and nulls in some chunks only
             List(n) { if (it in 40 until 60) " " else if (it == 299) null else "${it}e-1" },
             // a word in the last chunk: not numbers

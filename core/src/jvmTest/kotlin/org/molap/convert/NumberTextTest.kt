@@ -41,6 +41,19 @@ class NumberTextTest {
     }
 
     @Test
+    fun integersAsToLong() {
+        fun check(text: String) {
+            val s = "x$text".toCharArray()
+            val v = NumberText.parseLong(s, 1, s.size)
+            assertEquals(text.toLongOrNull(), if (NumberText.isLong(v, s, 1, s.size)) v else null, text)
+        }
+        for (text in listOf("0", "-0", "+7", "2147483648", "9007199254740993", "999999999999999999", "9223372036854775807", "-9223372036854775808", "9223372036854775808",
+            "-9223372036854775809", "00000000000000000000012", "1.0", "1e3", "-", "+", "+-1", "x", "１２")) check(text)
+        val random = Random(31)
+        repeat(100_000) { check((random.nextLong() shr random.nextInt(64)).toString()) }
+    }
+
+    @Test
     fun integersAsToInt() {
         for (text in listOf("0", "-0", "+7", "2147483647", "-2147483648", "2147483648", "-2147483649", "99999999999", "1.0", "1e3", "-", "+", "１２", "0012")) {
             val expected = text.toIntOrNull()?.toLong() ?: NumberText.NOT_AN_INT

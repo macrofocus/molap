@@ -17,6 +17,7 @@ import org.molap.dataframe.DataFrame
 import org.molap.dataframe.DictionaryColumn
 import org.molap.dataframe.DoubleColumn
 import org.molap.dataframe.IntColumn
+import org.molap.dataframe.LongColumn
 import org.molap.dataframe.MutableColumnStoreDataFrame
 import org.molap.dataframe.NullMask
 import org.molap.dataframe.inBlocksOfRows
@@ -25,8 +26,10 @@ import org.molap.dataframe.mapInParallel
 import org.molap.dataframe.SimpleDataFrame
 import org.molap.index.IntegerRangeUniqueIndex
 import org.molap.convert.NumberText.NOT_AN_INT
+import org.molap.convert.NumberText.isLong
 import org.molap.convert.NumberText.parseDouble
 import org.molap.convert.NumberText.parseInt
+import org.molap.convert.NumberText.parseLong
 import org.molap.importer.DataFrameReader
 import kotlin.jvm.JvmOverloads
 import kotlin.reflect.KClass
@@ -251,7 +254,8 @@ private class CsvDataFrameReader(records: List<List<String?>>) : DataFrameReader
  * numbers parsed from the text straight into unboxed arrays (no string per field), the strings held in dictionaries.
  * Several times faster than [readCsv] and a fraction of its memory; immutable.
  *
- * Integers are Int (Double when one does not fit), decimals Double; the other columns are passed to [autoConverter]
+ * Integers are Int, Long when one does not fit (identifiers keep all their digits), Double when one does not fit a Long
+ * either (which keeps about 16 digits); decimals Double; the other columns are passed to [autoConverter]
  * (booleans, dates, geometries) or kept as strings if null.
  */
 @JvmOverloads
@@ -592,12 +596,25 @@ private fun numbers(fields: FieldColumn): DataColumn<*>? {
         indices.mapInParallel { k -> parts[k].ints!!.copyInto(ints, offsets[k]) }
         return IntColumn(ints, mask)
     }
+    if (parts.all { it.doubles == null }) {
+        if (parts.size == 1) return LongColumn(parts[0].longs!!, mask)
+        val longs = LongArray(n)
+        indices.mapInParallel { k ->
+            val ints = parts[k].ints
+            val at = offsets[k]
+            if (ints != null) inBlocks(0, ints.size, 1024) { a, b -> for (r in a until b) longs[at + r] = ints[r].toLong() } else parts[k].longs!!.copyInto(longs, at)
+        }
+        return LongColumn(longs, mask)
+    }
     if (parts.size == 1) return DoubleColumn(parts[0].doubles!!, mask)
     val doubles = DoubleArray(n)
     indices.mapInParallel { k ->
         val ints = parts[k].ints
+        val longs = parts[k].longs
         val at = offsets[k]
-        if (ints != null) inBlocks(0, ints.size, 1024) { a, b -> for (r in a until b) doubles[at + r] = ints[r].toDouble() } else parts[k].doubles!!.copyInto(doubles, at)
+        if (ints != null) inBlocks(0, ints.size, 1024) { a, b -> for (r in a until b) doubles[at + r] = ints[r].toDouble() }
+        else if (longs != null) inBlocks(0, longs.size, 1024) { a, b -> for (r in a until b) doubles[at + r] = longs[r].toDouble() }
+        else parts[k].doubles!!.copyInto(doubles, at)
     }
     return DoubleColumn(doubles, mask)
 }
@@ -605,9 +622,11 @@ private fun numbers(fields: FieldColumn): DataColumn<*>? {
 /** The rows a part of the records has at least, where they are read in several. */
 private const val NUMBER_CHUNK = 8192
 
-/** The numbers of a [part] of the [fields]: integers ([ints]) if all are, else decimals ([doubles]); [failed] if a field is not a number. */
+/** The numbers of a [part] of the [fields]: integers ([ints], [longs] if one does not fit an Int) if all are, else decimals ([doubles]); [failed] if a field is not a number. */
 private class NumberChunk(private val fields: FieldColumn, private val part: SplitRecords) {
     var ints: IntArray? = IntArray(part.rows)
+        private set
+    var longs: LongArray? = null
         private set
     var doubles: DoubleArray? = null
         private set
@@ -626,6 +645,7 @@ private class NumberChunk(private val fields: FieldColumn, private val part: Spl
         val ends = part.ends[fields.column]
         val first = part.first
         var ints = ints
+        var longs = longs
         var doubles = doubles
         for (r in from until to) {
             var start = starts[first + r]
@@ -652,12 +672,35 @@ private class NumberChunk(private val fields: FieldColumn, private val part: Spl
                     ints[r] = v.toInt()
                     continue
                 }
+                val long = parseLong(source, start, end)
+                if (isLong(long, source, start, end)) {
+                    val l = LongArray(part.rows)
+                    for (q in 0 until r) l[q] = ints[q].toLong()
+                    l[r] = long
+                    longs = l
+                    this.longs = l
+                    ints = null
+                    this.ints = null
+                    continue
+                }
                 val d = DoubleArray(part.rows)
                 for (q in 0 until r) d[q] = ints[q].toDouble()
                 doubles = d
                 this.doubles = d
                 ints = null
                 this.ints = null
+            } else if (longs != null) {
+                val long = parseLong(source, start, end)
+                if (isLong(long, source, start, end)) {
+                    longs[r] = long
+                    continue
+                }
+                val d = DoubleArray(part.rows)
+                for (q in 0 until r) d[q] = longs[q].toDouble()
+                doubles = d
+                this.doubles = d
+                longs = null
+                this.longs = null
             }
             val d = parseDouble(source, start, end)
             if (d.isNaN() && !source.concatToString(start, end).contains("NaN")) {
