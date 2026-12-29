@@ -92,7 +92,7 @@ subprojects {
 }
 
 // The modules with the plugin maven-publish are published: to Maven Central and maven.macrofocus.com, signed, with their
-// sources, the API reference and an SBOM (gradle/publishing.gradle.kts, publish.sh)
+// sources, a javadoc jar and an SBOM (gradle/publishing.gradle.kts, publish.sh)
 subprojects {
     plugins.withId("maven-publish") {
         apply(plugin = "com.vanniktech.maven.publish.base")
@@ -100,14 +100,17 @@ subprojects {
             publishToMavenCentral(automaticRelease = false)
             signAllPublications()
         }
-        // The jars that Maven Central requires beside each artifact: the sources, and the API reference of Dokka as the
-        // javadoc jar, an empty one for the modules without it
+        // The jars that Maven Central requires beside each artifact: the sources, and a javadoc jar with only a README that
+        // leads to the API reference online. Dokka's HTML in the jar of every platform was 199 of the 275 MB of 2027.0.0,
+        // over the size that Maven Central allows a publisher per month
         plugins.withId("org.jetbrains.kotlin.multiplatform") {
             afterEvaluate {
-                val reference = if (plugins.hasPlugin("org.jetbrains.dokka")) JavadocJar.Dokka("dokkaGeneratePublicationHtml") else JavadocJar.Empty()
                 configure<com.vanniktech.maven.publish.MavenPublishBaseExtension> {
-                    configure(KotlinMultiplatform(javadocJar = reference, sourcesJar = SourcesJar.Sources()))
+                    configure(KotlinMultiplatform(javadocJar = JavadocJar.Empty(), sourcesJar = SourcesJar.Sources()))
                 }
+            }
+            tasks.withType<com.vanniktech.maven.publish.tasks.JavadocJar>().configureEach {
+                from(rootProject.file("gradle/javadoc/README.txt"))
             }
         }
         apply(from = rootProject.file("gradle/publishing.gradle.kts"))
