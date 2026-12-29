@@ -5,7 +5,7 @@ Release notes
 
 - `readCsv` and `parse` read the integers too large for an `Int` as `Long` (`i64`), as `readJson` does. They were
   `Double`, which made identifiers of more than about 16 digits equal to others in groups and joins. Integers too large
-  for a `Long` are still `Double`.
+  for a `Long` are still `Double`. Reported by [Subhash Gottumukkala](https://github.com/subhashhhhhh).
 - Joins match keys of numbers of different types if they are exactly equal: `1` and `1.0`, an `Int` and a `Long` among
   several keys. The key column of a right or full join is of a type that holds the numbers of both sides, those of the
   right are no longer cut to the type of the left when the result is copied.
