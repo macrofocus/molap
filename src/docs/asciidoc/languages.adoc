@@ -17,6 +17,7 @@ tab.
 ----
 repositories {
     mavenCentral()
+    maven("https://maven.macrofocus.com/releases")
 }
 
 kotlin {
@@ -206,12 +207,13 @@ binding is involved. The examples on this page are Scala 3 tests (`+examples/sca
 [[scala-install]]
 === Install
 
-The artifacts are on Maven Central. With sbt:
+The artifacts are on the Maven repository of Macrofocus. With sbt:
 
 .build.sbt
 [source,scala,subs="attributes+"]
 ----
 scalaVersion := "3.10.1"
+resolvers += "Macrofocus" at "https://maven.macrofocus.com/releases"
 libraryDependencies ++= Seq(
   "org.molap" % "molap-jvm" % "{molap-version}",
   "org.molap" % "molap-csv-jvm" % "{molap-version}",
@@ -226,6 +228,7 @@ With Gradle's `+scala+` plugin:
 plugins { scala }
 repositories {
     mavenCentral()
+    maven("https://maven.macrofocus.com/releases")
 }
 dependencies {
     implementation("org.scala-lang:scala3-library_3:3.10.1")

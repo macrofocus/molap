@@ -4520,6 +4520,15 @@ include::{kotlin}/Rasters.kt[tag=formats,indent=0]
 
 A dataset keeps its file open until it is closed with `+close()+`.
 
+When the format is only known from the location, `+ArrayLocations+` recognizes it and opens it: its datasets by the name
+of their group, `+""+` for the root. An `+ArraySelection+` says what to read of one, and is written after the location, so
+that a location with it names a table.
+
+[source,kotlin]
+----
+include::{kotlin}/Rasters.kt[tag=locations,indent=0]
+----
+
 [[rasters-cells-as-rows]]
 === Cells as rows
 
@@ -4686,6 +4695,7 @@ imported and a cell whose value is a frame shows it as an HTML table.
 .A notebook cell
 [source,kotlin,subs="attributes+"]
 ----
+@file:Repository("https://maven.macrofocus.com/releases")
 @file:DependsOn("org.molap:molap-jupyter:{molap-version}")
 ----
 

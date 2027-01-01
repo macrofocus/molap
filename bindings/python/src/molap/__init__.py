@@ -36,7 +36,7 @@ __all__ = [
     "version",
 ]
 
-__version__ = "2027.0.0"
+__version__ = "2027.1.0"
 
 
 def read_csv(source: Union[PathLike, bytes], separator: str = ",") -> DataFrame:

@@ -1,5 +1,5 @@
 /*
- * The inverse geodesic problem of GeographicLib-Java 2.1 (net.sf.geographiclib.Geodesic and GeoMath), ported to common
+ * The inverse geodesic problem of GeographicLib-Java 2.2 (net.sf.geographiclib.Geodesic and GeoMath), ported to common
  * Kotlin by Macrofocus GmbH (2026): the distance, the arc length, the azimuths and the area term of the geodesic between
  * two points of an ellipsoid of revolution, with the series of order 6 (GEOGRAPHICLIB_GEODESIC_ORDER). Left out: the
  * direct problem, geodesic lines, the reduced length and the geodesic scales as results.
@@ -412,19 +412,18 @@ internal class Geodesic(val a: Double, val f: Double) {
         const val N_C3X = (N_C3 * (N_C3 - 1)) / 2
         const val N_C4 = ORDER
         const val N_C4X = (N_C4 * (N_C4 + 1)) / 2
-        const val MAXIT1 = 20
-        const val MAXIT2 = MAXIT1 + GeoMath.DIGITS + 10
+        const val MAXIT1 = 50
+        const val MAXIT2 = MAXIT1 + GeoMath.DIGITS + 15
 
         /** The guard against underflow, √(the smallest normal double): TINY ε > 0 and TINY + ε == ε. */
         val TINY: Double = sqrt(2.2250738585072014E-308)
         /** The ulp of 1. */
         const val TOL0: Double = 2.220446049250313E-16
-        /** 200 (not 100) TOL0: the inverse case 52.784459512564 0 -52.784459512563990912 179.634407464943777557. */
-        const val TOL1: Double = 200 * TOL0
+        const val TOL1: Double = 100 * TOL0
         val TOL2: Double = sqrt(TOL0)
         /** The check on the bisection interval. */
-        const val TOLB: Double = TOL0
-        val XTHRESH: Double = 1000 * TOL2
+        const val TOLB: Double = TOL0 / 32768
+        const val XTHRESH: Double = 10 * TOL0
 
         /**
          * Σ c[i] sin(2 i x) for i in 1..n if [sinp], Σ c[i] cos((2 i + 1) x) for i in 0..n−1 otherwise (c[0] unused

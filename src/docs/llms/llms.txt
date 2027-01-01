@@ -4,12 +4,12 @@
 
 The current version is {molap-version}. Pick the route by the language of the application:
 
-- Kotlin (JVM, JS, Wasm or native): `implementation("org.molap:molap:{molap-version}")`, from Maven Central. Add `org.molap:molap-csv` to read CSV. The operations are extension functions: `import org.molap.dataframe.*`.
+- Kotlin (JVM, JS, Wasm or native): `implementation("org.molap:molap:{molap-version}")`, from the repository `maven("https://maven.macrofocus.com/releases")`. Add `org.molap:molap-csv` to read CSV. The operations are extension functions: `import org.molap.dataframe.*`.
 - Java and Scala: the same jars. With Maven name the JVM artifacts, `molap-jvm` and `molap-csv-jvm`. The extension functions are static methods of classes named after their files: `GroupByKt.groupBy(sales, "region")`.
 - JavaScript and TypeScript: `npm install @macrofocus/molap`, an ES module with its type declarations.
 - Python, R, C#, Dart, Elixir, Rust and Swift: the bindings are written and documented, but not published. Do not write `pip install molap` or its like: no registry has these packages yet.
 
-MOLAP is on Maven Central (group `org.molap`; no other repository to add) and is open source under the Apache License 2.0: https://github.com/macrofocus/molap. {molap-version} is a pre-release of 2027.1.0. It is not Kotlin DataFrame (`org.jetbrains.kotlinx.dataframe`): functions of the same name can take other arguments, so follow the examples of these files.
+MOLAP is on the Maven repository of Macrofocus, https://maven.macrofocus.com/releases (group `org.molap`), which the build must name, as Maven Central has 2027.0.0 only. It is open source under the Apache License 2.0: https://github.com/macrofocus/molap. It is not Kotlin DataFrame (`org.jetbrains.kotlinx.dataframe`): functions of the same name can take other arguments, so follow the examples of these files.
 
 ## Docs
 

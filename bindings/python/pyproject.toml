@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "molap"
-version = "2027.0.0"
+version = "2027.1.0"
 description = "MOLAP data frames for Python, through MOLAP's C library (libmolap)"
 readme = "README.md"
 requires-python = ">=3.9"

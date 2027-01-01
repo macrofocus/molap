@@ -8,8 +8,8 @@ The version of this file is {molap-version}. The guide is at https://www.molap.o
 
 | The application | Use | Available |
 |---|---|---|
-| Kotlin on the JVM, in the browser or on Node.js (Kotlin/JS), in Wasm, or native | `org.molap:molap` and its modules | On Maven Central |
-| Java, Scala | The same, the JVM artifacts (`molap-jvm`, `molap-csv-jvm`) | On Maven Central |
+| Kotlin on the JVM, in the browser or on Node.js (Kotlin/JS), in Wasm, or native | `org.molap:molap` and its modules | On https://maven.macrofocus.com/releases |
+| Java, Scala | The same, the JVM artifacts (`molap-jvm`, `molap-csv-jvm`) | On https://maven.macrofocus.com/releases |
 | JavaScript, TypeScript | The package `@macrofocus/molap` (`npm install @macrofocus/molap`) | On npm |
 | Python | The package `molap` | Not on PyPI yet |
 | R, C#, Dart, Elixir, Rust, Swift | A binding over the C library `libmolap` | Not on their registries yet |
@@ -23,6 +23,7 @@ Gradle, in Kotlin Multiplatform (in a JVM project the dependencies go into `depe
 ```kotlin
 repositories {
     mavenCentral()
+    maven("https://maven.macrofocus.com/releases")
 }
 
 kotlin {
@@ -38,6 +39,13 @@ kotlin {
 Maven, for Java:
 
 ```xml
+<repositories>
+  <repository>
+    <id>macrofocus</id>
+    <url>https://maven.macrofocus.com/releases</url>
+  </repository>
+</repositories>
+
 <dependencies>
   <dependency>
     <groupId>org.molap</groupId>

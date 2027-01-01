@@ -1,6 +1,6 @@
 [package]
 name = "molap-sys"
-version = "2027.0.0"
+version = "2027.1.0"
 edition = "2024"
 description = "The C API of MOLAP (molap.h), declared by hand; links libmolap, the C library of MOLAP"
 links = "molap"

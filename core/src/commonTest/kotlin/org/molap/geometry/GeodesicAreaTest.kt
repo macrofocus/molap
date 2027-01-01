@@ -41,7 +41,7 @@ internal class InverseCase(
 }
 
 /**
- * The expected values below are GeographicLib-Java 2.1's (`Geodesic.WGS84.Inverse` with DISTANCE | AREA | AZIMUTH;
+ * The expected values below are GeographicLib-Java 2.2's (`Geodesic.WGS84.Inverse` with DISTANCE | AREA | AZIMUTH;
  * `PolygonArea` on each ring, every vertex added, the area as |exterior| − Σ |holes| summed over the polygons, the
  * length as the sum of the polylines of the lines and the exterior rings, as pyproj's), printed by GeographicLibTest (jvmTest), which checks
  * them against it on every run.

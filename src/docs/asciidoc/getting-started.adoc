@@ -4,8 +4,9 @@
 [[installation]]
 == Installation
 
-MOLAP is on Maven Central, under the group *`org.molap`*: there is no repository to add. The current version is
-*{molap-version}*, a pre-release of 2027.1.0. It needs Java 17 or later on the JVM. It is open source, under the Apache
+MOLAP is on the Maven repository of Macrofocus, `+https://maven.macrofocus.com/releases+`, under the group *`org.molap`*: add
+the repository to the build, as below. Of its versions, Maven Central has only 2027.0.0, the pre-release of 2027.1.0. The current version is
+*{molap-version}*. It needs Java 17 or later on the JVM. It is open source, under the Apache
 License 2.0; its source code is at https://github.com/macrofocus/molap[github.com/macrofocus/molap].
 
 [[installation-dependency]]
@@ -23,6 +24,7 @@ Wasm). In a Kotlin/JVM project, add it to `dependencies` the same way.
 ----
 repositories {
     mavenCentral()
+    maven("https://maven.macrofocus.com/releases")
 }
 
 kotlin {
@@ -44,6 +46,13 @@ variant).
 [source,xml,subs="attributes+"]
 .pom.xml
 ----
+<repositories>
+  <repository>
+    <id>macrofocus</id>
+    <url>https://maven.macrofocus.com/releases</url>
+  </repository>
+</repositories>
+
 <dependencies>
   <dependency>
     <groupId>org.molap</groupId>
@@ -63,6 +72,7 @@ variant).
 ----
 repositories {
     mavenCentral()
+    maven("https://maven.macrofocus.com/releases")
 }
 
 dependencies {
@@ -205,7 +215,7 @@ _Native_ is iOS (`iosArm64`, `iosSimulatorArm64`), macOS (`macosArm64`), Linux (
 
 Some modules need more than the dependency above:
 
-* `molap-raster` reads NetCDF on the JVM with Unidata's NetCDF-Java, which is not on Maven Central: add
+* `molap-raster` reads NetCDF on the JVM with Unidata's NetCDF-Java, which is on Unidata's own repository: add
   `+maven("https://artifacts.unidata.ucar.edu/repository/unidata-all/")+` to the repositories of the build.
 * `molap-jdbc-mysql` depends on the driver of MariaDB and `molap-postgresql` on `postgis-jdbc`, both under the LGPL 2.1 or later.
   MOLAP itself, and every other module's own code, is under the Apache License 2.0.

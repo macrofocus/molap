@@ -1,4 +1,4 @@
-# molap 2027.0.0
+# molap 2027.1.0
 
 * First release on CRAN: frames of MOLAP's C library (libmolap) read from CSV, JSON and Parquet, created from and
   converted to data frames (dates as `Date` and `POSIXct`), filtered, computed, sorted, grouped, joined, reshaped,

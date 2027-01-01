@@ -24,6 +24,10 @@ allprojects {
 
     repositories {
         mavenCentral()
+        // KTS (ktsVersion)
+        maven("https://maven.macrofocus.com/releases") {
+            content { includeGroup("org.macrofocus") }
+        }
         // NetCDF-Java (cdm-core), of molap-raster, which Maven Central does not have
         maven("https://artifacts.unidata.ucar.edu/repository/unidata-all/") {
             content { includeGroup("edu.ucar") }
@@ -91,18 +95,16 @@ subprojects {
     }
 }
 
-// The modules with the plugin maven-publish are published: to Maven Central and maven.macrofocus.com, signed, with their
-// sources, a javadoc jar and an SBOM (gradle/publishing.gradle.kts, publish.sh)
+// The modules with the plugin maven-publish are published to maven.macrofocus.com, signed, with their sources, a
+// javadoc jar and an SBOM (gradle/publishing.gradle.kts, publish.sh)
 subprojects {
     plugins.withId("maven-publish") {
         apply(plugin = "com.vanniktech.maven.publish.base")
         configure<com.vanniktech.maven.publish.MavenPublishBaseExtension> {
-            publishToMavenCentral(automaticRelease = false)
             signAllPublications()
         }
-        // The jars that Maven Central requires beside each artifact: the sources, and a javadoc jar with only a README that
-        // leads to the API reference online. Dokka's HTML in the jar of every platform was 199 of the 275 MB of 2027.0.0,
-        // over the size that Maven Central allows a publisher per month
+        // The jars beside each artifact: the sources, and a javadoc jar with only a README that leads to the API reference
+        // online. Dokka's HTML in the jar of every platform was 199 of the 275 MB of 2027.0.0
         plugins.withId("org.jetbrains.kotlin.multiplatform") {
             afterEvaluate {
                 configure<com.vanniktech.maven.publish.MavenPublishBaseExtension> {

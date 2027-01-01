@@ -9,7 +9,7 @@ Macrofocus GmbH
 :experimental:
 :source-highlighter: rouge
 // The version published last, that of the website (MolapSite.VERSION, which MolapSiteTest compares)
-:molap-version: 2027.0.0
+:molap-version: 2027.1.0
 // The examples the guide includes: the folder examples of the repository, each a test that is compiled and run (the
 // website gives its own copy as samplesdir)
 ifndef::samplesdir[]

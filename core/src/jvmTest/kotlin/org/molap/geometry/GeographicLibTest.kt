@@ -26,7 +26,7 @@ import net.sf.geographiclib.Geodesic as ReferenceGeodesic
 import net.sf.geographiclib.PolygonArea as ReferencePolygonArea
 
 /**
- * The port of GeographicLib (Geodesic.kt, PolygonArea.kt) against GeographicLib-Java 2.1 itself: inverse problems of
+ * The port of GeographicLib (Geodesic.kt, PolygonArea.kt) against GeographicLib-Java 2.2 itself: inverse problems of
  * every kind on several ellipsoids, random polygons, the polygons of CShapes 2.0 (when their file is given),
  * and the expected values of [GeodesicCases] (commonTest).
  */

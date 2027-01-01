@@ -264,7 +264,7 @@ Both are described from their READMEs, licences and release notes ([deephaven-co
 | Platforms | JVM, JS, Wasm, Apple native | Server on the JVM (Java 17 to 25); clients in Python, Java, JavaScript, Go, R and C++ | JVM only (Java 21 from 2.0.0-M7) |
 | Licence | Apache 2.0 | Deephaven Community License 1.0: source-available, not OSI open source, internal use; other uses need a commercial licence. Some parts are Apache 2.0 | Apache 2.0 |
 | Maker | Macrofocus | Deephaven Data Labs, with a paid Enterprise edition | Andrus Adamchik and contributors; no commercial offer |
-| Version | 2027.0.0, a pre-release of 2027.1.0 | Released continuously | 1.3.0 stable, 2.0.0-M7 milestone |
+| Version | 2027.1.0 | Released continuously | 1.3.0 stable, 2.0.0-M7 milestone |
 | Storage | Column store, row-major and backed frames (JDBC, Parquet, GeoJSON) | Column-oriented tables | Columns (`Series`), with a bitset `BooleanSeries` |
 | Mutability | Mostly views; `MutableDataFrame` | Tables are derived from tables and recomputed by the engine | Immutable; each operation returns a new frame |
 | Reactivity | Listeners on frames and dimensions; views update with their source, in process | **Ticking tables**: an update graph propagates added, removed and modified rows incrementally through every derived table; Barrage over Arrow Flight streams the changes to clients | None |

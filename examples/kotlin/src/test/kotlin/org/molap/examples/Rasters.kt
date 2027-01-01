@@ -9,7 +9,10 @@ import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.macrofocus.kts.geom.Geometry
 import org.macrofocus.kts.io.WKTReader
+import org.molap.array.ArrayLocations
+import org.molap.array.ArraySelection
 import org.molap.array.ArraySlice
+import org.molap.array.closeAll
 import org.molap.dataframe.add
 import org.molap.dataframe.columnStoreOf
 import org.molap.dataframe.dataColumnOf
@@ -139,6 +142,20 @@ class Rasters {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun locations(): Unit = runBlocking {
+        // tag::locations[]
+        // a folder, a zip, a file or an address, of any of the formats; after the "#", what to read of it
+        val location = "$climate#vars=t2m;time=1;lat=0:11:2"
+        val datasets = ArrayLocations.openDatasets(location)
+        val selection = ArraySelection.parse(ArrayLocations.fragment(location)!!)!!
+        val cells = datasets.getValue(selection.group).toDataFrame(selection.variables, selection.slices)
+        // end::locations[]
+        assertEquals("climate_v3", ArrayLocations.name(location))
+        assertEquals(6 * 21, cells.rowCount)
+        closeAll(datasets.values)
     }
 
     @Test

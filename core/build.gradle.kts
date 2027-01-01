@@ -113,7 +113,7 @@ kotlin {
             dependencies {
                 implementation(kotlin("test-junit"))
                 // the reference of the port of its geodesics and polygon areas (org.molap.geometry.Geodesic, PolygonArea)
-                implementation("net.sf.geographiclib:GeographicLib-Java:2.1")
+                implementation("net.sf.geographiclib:GeographicLib-Java:2.2")
             }
         }
         val jsMain = getByName("jsMain") {

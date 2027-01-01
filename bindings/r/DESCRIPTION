@@ -1,7 +1,7 @@
 Package: molap
 Type: Package
 Title: Fast Data Frames with an Expression Language and 'SQL'
-Version: 2027.0.0
+Version: 2027.1.0
 Authors@R: c(
     person("Luc", "Girardin", email = "info@macrofocus.com", role = c("aut", "cre")),
     person("Macrofocus GmbH", role = c("cph", "fnd")))

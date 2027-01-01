@@ -1,6 +1,6 @@
 name: molap
 description: MOLAP data frames in Dart, a binding with dart:ffi over the C library of MOLAP (molap.h).
-version: 2027.0.0
+version: 2027.1.0
 homepage: https://www.molap.org
 documentation: https://www.molap.org/documentation/
 topics: [dataframe, ffi, sql, csv, parquet]

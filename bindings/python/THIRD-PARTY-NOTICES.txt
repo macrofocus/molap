@@ -4,7 +4,7 @@ MOLAP contains code ported from, or written after, the software below, under the
 Licence (Apache Commons Math, GWT) is in NOTICE.
 
 ====================================================================================================
-GeographicLib-Java 2.1 (https://geographiclib.sourceforge.io/)
+GeographicLib-Java 2.2 (https://geographiclib.sourceforge.io/)
 Ported to Kotlin, in org.molap.geometry: Geodesic.kt and PolygonArea.kt.
 ====================================================================================================
 

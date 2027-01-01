@@ -63,10 +63,10 @@ Q="""Answer in at most three sentences each, for a developer who asks:
 1. I have a Python project. What do I add to requirements.txt to use MOLAP?
 2. I have a Node.js project in TypeScript. What is the install command for MOLAP?
 3. What do I add to build.gradle.kts to use MOLAP in a Kotlin Multiplatform app for iOS and the browser?
-4. Is MOLAP open source, and is it on Maven Central?"""
+4. Is MOLAP open source, and which Maven repository has it?"""
 
 BUILD_SCRIPT = """plugins { kotlin("jvm") version "KOTLIN"; application }
-repositories { mavenCentral() }
+repositories { mavenCentral(); maven("https://maven.macrofocus.com/releases") }
 dependencies { implementation("org.molap:molap:MOLAP"); implementation("org.molap:molap-csv:MOLAP") }
 sourceSets { main { kotlin.setSrcDirs(listOf("src")); java.setSrcDirs(listOf("src")) } }
 application { mainClass.set("harness.RunnerKt"); applicationDefaultJvmArgs = listOf("-Dsales=SALES") }

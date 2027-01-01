@@ -24,21 +24,20 @@ val unitsByRegion = sales.groupBy("region").sum("units")
 
 ## Installation
 
-MOLAP is on Maven Central, group `org.molap`: no repository to add. On the JVM it needs Java 17 or later.
-
-2027.0.0 is a pre-release of 2027.1.0, planned for 1 January 2027: its number does not say that it is a pre-release, and
-build tools treat it as any other version.
+MOLAP is on the Maven repository of Macrofocus, <https://maven.macrofocus.com/releases>, group `org.molap`. Of its versions,
+Maven Central has only 2027.0.0, the pre-release of 2027.1.0. On the JVM it needs Java 17 or later.
 
 ```kotlin
 repositories {
     mavenCentral()
+    maven("https://maven.macrofocus.com/releases")
 }
 
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("org.molap:molap:2027.0.0")
-            implementation("org.molap:molap-csv:2027.0.0")
+            implementation("org.molap:molap:2027.1.0")
+            implementation("org.molap:molap-csv:2027.1.0")
         }
     }
 }
@@ -60,14 +59,14 @@ cd molap
 You need a JDK, version 17 or later. The core is in `core/`, and each module in a folder of its own.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the other tests, and what to know before a pull request.
 
-For the maintainers: `./publish.sh macrofocus|central|all` publishes every module in the version of `gradle.properties`,
-which `./bump-version.sh` changes.
+For the maintainers: `./publish.sh` publishes every module to maven.macrofocus.com in the version of
+`gradle.properties`, which `./bump-version.sh` changes.
 
 ## Versions and compatibility
 
 MOLAP uses calendar versions, `YYYY.R.patch`: the year, the number of the release within that year, starting at 1, and
 the number of the patch. `2027.2.0` is the second release of 2027, and `2027.2.1` its first patch. They are not semantic
-versions. `2027.0.0` is the pre-release of `2027.1.0`.
+versions. `2027.0.0` was the pre-release of `2027.1.0`.
 
 - **During 2027**, the API may still change in a feature release (`2027.2.0`, `2027.3.0`, …). The release notes list
   every breaking change. Patches only fix.

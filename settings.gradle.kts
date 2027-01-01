@@ -16,7 +16,7 @@ pluginManagement {
     plugins {
         kotlin("multiplatform") version kotlinVersion apply false
         id("org.jetbrains.dokka") version dokkaVersion apply false
-        // Maven Central (gradle/publishing.gradle.kts)
+        // The jars and the signing of the publications (build.gradle.kts, gradle/publishing.gradle.kts)
         id("com.vanniktech.maven.publish.base") version mavenPublishVersion apply false
     }
 }

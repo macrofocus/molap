@@ -3,10 +3,9 @@
  * Author: Luc Girardin <luc.girardin@macrofocus.com>
  * SPDX-License-Identifier: Apache-2.0
  */
-// What the published modules of MOLAP share: the POM that Maven Central requires (name, description, URL, licence,
+// What the published modules of MOLAP share: the POM (name, description, URL, licence,
 // developers, SCM), the repository of Macrofocus (maven.macrofocus.com, named "macrofocus"), and the signing through gpg.
-// Applied by the root build.gradle.kts after com.vanniktech.maven.publish.base, which adds Maven Central
-// (publishToMavenCentral) and signs every publication.
+// Applied by the root build.gradle.kts after com.vanniktech.maven.publish.base, which signs every publication.
 import java.util.Properties
 
 // From local.properties beside or above this build, or else from the Gradle properties (~/.gradle/gradle.properties)
@@ -73,8 +72,8 @@ configure<PublishingExtension> {
 // The key: in memory (signingInMemoryKey, signingInMemoryKeyPassword, as a CI would give them through
 // ORG_GRADLE_PROJECT_ variables), which com.vanniktech.maven.publish reads itself; else through gpg, with Gradle's own
 // properties signing.gnupg.keyName, .passphrase and .homeDir (~/.gradle/gradle.properties: the key "Macrofocus GmbH
-// (Maven Central)" of ~/.macrofocus/signing/gpg). Without either, the publications are not signed, which Maven Central
-// refuses but maven.macrofocus.com and mavenLocal accept.
+// (Maven Central)" of ~/.macrofocus/signing/gpg). Without either, the publications are not signed, which
+// maven.macrofocus.com and mavenLocal accept.
 plugins.withId("signing") {
     val inMemory = providers.gradleProperty("signingInMemoryKey").isPresent
     val gpg = providers.gradleProperty("signing.gnupg.keyName").isPresent

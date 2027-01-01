@@ -5,7 +5,7 @@
 defmodule Molap.MixProject do
   use Mix.Project
 
-  @version "2027.0.0"
+  @version "2027.1.0"
 
   def project do
     [

@@ -1,5 +1,5 @@
 /*
- * The polygon areas of GeographicLib-Java 2.1 (net.sf.geographiclib.PolygonArea and Accumulator), ported to common
+ * The polygon areas of GeographicLib-Java 2.2 (net.sf.geographiclib.PolygonArea and Accumulator), ported to common
  * Kotlin by Macrofocus GmbH (2026). Left out: the edges given by azimuth and distance (AddEdge, TestEdge) and the test
  * points (TestPoint).
  *
