@@ -15,8 +15,8 @@
 import Foundation
 import PackageDescription
 
-let libmolapVersion = "2027.0.0"
-let libmolapChecksum = "aec45260de669096cc91a8ba7fdeffd9e0e19ca1ba3a0de58bdde43d94cbf76b"
+let libmolapVersion = "2027.1.0"
+let libmolapChecksum = "51840dbb6bfc79f6c890d4af23d224186e06cac76ce87f95a16680c541ba7c94"
 
 let environment = Context.environment
 
