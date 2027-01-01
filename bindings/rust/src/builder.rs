@@ -194,7 +194,7 @@ impl FrameBuilder {
         Self::default()
     }
 
-    /// Adds the column [name] of the [values].
+    /// Adds the column `name` of the `values`.
     pub fn column(mut self, name: impl Into<String>, values: impl IntoColumn) -> Self {
         self.columns.push(Column::new(name, values));
         self
@@ -206,7 +206,49 @@ impl FrameBuilder {
     }
 }
 
-pub(crate) fn build(columns: Vec<Column>) -> Result<DataFrame> {
+impl ColumnData {
+    /// Whether a value is not null.
+    fn has_value(&self) -> bool {
+        match &self.0 {
+            Data::Str(v) => v.iter().any(Option::is_some),
+            Data::F64(_, Some(valid))
+            | Data::I32(_, Some(valid))
+            | Data::I64(_, Some(valid))
+            | Data::Bool(_, Some(valid))
+            | Data::Date(_, Some(valid))
+            | Data::DateTime(_, Some(valid)) => valid.contains(&1),
+            _ => !self.is_empty(),
+        }
+    }
+
+    /// One more value, not null.
+    fn push_value(&mut self) {
+        let valid = match &mut self.0 {
+            Data::F64(v, valid) => {
+                v.push(0.0);
+                valid
+            }
+            Data::I32(v, valid) | Data::Date(v, valid) => {
+                v.push(0);
+                valid
+            }
+            Data::I64(v, valid) | Data::DateTime(v, valid) => {
+                v.push(0);
+                valid
+            }
+            Data::Bool(v, valid) => {
+                v.push(0);
+                valid
+            }
+            Data::Str(v) => return v.push(Some(String::new())),
+        };
+        if let Some(valid) = valid {
+            valid.push(1);
+        }
+    }
+}
+
+pub(crate) fn build(mut columns: Vec<Column>) -> Result<DataFrame> {
     let rows = columns.first().map_or(0, Column::len);
     if let Some(c) = columns.iter().find(|c| c.len() != rows) {
         return Err(Error::Shape(format!(
@@ -221,6 +263,17 @@ pub(crate) fn build(columns: Vec<Column>) -> Result<DataFrame> {
         return Err(Error::Shape(format!("two columns named '{}' (the column {} and an earlier one)", c.name, i + 1)));
     }
     let rows = i32::try_from(rows).map_err(|_| Error::Shape(format!("too many rows for MOLAP: {rows}")))?;
+    // the library takes the type of a column from its values: one without any would have none, so that `x * 2` fails. A
+    // row of values is added to all the columns, then left out
+    if rows < i32::MAX && columns.iter().any(|c| !c.data.has_value()) {
+        columns.iter_mut().for_each(|c| c.data.push_value());
+        return finish(&columns, rows + 1)?.head(rows as usize)?.collect();
+    }
+    finish(&columns, rows)
+}
+
+/// The frame of the `columns`, each of `rows` values.
+fn finish(columns: &[Column], rows: i32) -> Result<DataFrame> {
     let names = columns.iter().map(|c| c_string(&c.name)).collect::<Result<Vec<_>>>()?;
     // SAFETY: the builder is released by molap_builder_finish, or by molap_builder_free when the guard is dropped on an
     // error (or a panic); every array passed has `rows` values (checked above) and is copied by the library.

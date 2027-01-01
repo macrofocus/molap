@@ -2,9 +2,11 @@
 // Author: Luc Girardin <luc.girardin@macrofocus.com>
 // SPDX-License-Identifier: Apache-2.0
 
-//! The rpath to libmolap, whose install name is @rpath/libmolap.dylib: molap-sys finds the library (MOLAP_LIB_DIR,
-//! MOLAP_LIB or the one built in this repository) and gives its directory to the crates that depend on it directly.
+//! The rpath to a shared libmolap (one built in this repository), whose install name is @rpath/libmolap.dylib: molap-sys
+//! gives its directory to the crates that depend on it directly. None when it links the static library, or on Windows.
 fn main() {
-    let dir = std::env::var("DEP_MOLAP_LIB_DIR").expect("DEP_MOLAP_LIB_DIR, from molap-sys");
-    println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    if let (Ok(dir), false) = (std::env::var("DEP_MOLAP_LIB_DIR"), windows) {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
+    }
 }

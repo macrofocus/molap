@@ -54,7 +54,7 @@ pub(crate) fn c_string(s: &str) -> Result<CString> {
     CString::new(s).map_err(|_| Error::Nul(s.to_string()))
 }
 
-/// The C strings of [names] and the array of their pointers (valid while the first is alive).
+/// The C strings of `names` and the array of their pointers (valid while the first is alive).
 pub(crate) struct CStrings {
     _owned: Vec<CString>,
     pointers: Vec<*const c_char>,
@@ -80,10 +80,10 @@ impl CStrings {
     }
 }
 
-/// The string at [p] (malloc'ed by the library), released; `None` if [p] is NULL.
+/// The string at `p` (malloc'ed by the library), released; `None` if `p` is NULL.
 ///
 /// # Safety
-/// [p] is NULL or a NUL-terminated string returned by the library, not released yet.
+/// `p` is NULL or a NUL-terminated string returned by the library, not released yet.
 pub(crate) unsafe fn take_string(p: *mut c_char) -> Option<String> {
     if p.is_null() {
         return None;

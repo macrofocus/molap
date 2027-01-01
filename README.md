@@ -14,8 +14,9 @@ the [API reference](https://www.molap.org/documentation/api/), [examples](https:
 [benchmarks](https://www.molap.org/benchmarks/).
 
 It is written in common code, for the JVM, JavaScript, WebAssembly and native targets. Its C library has bindings for
-R, installed from this repository (`remotes::install_github("macrofocus/molap", subdir = "bindings/r")`), and Python, C#,
-Dart, Elixir, Rust and Swift (`bindings/`), built from it: none is on PyPI or another registry yet. For JavaScript and TypeScript, the package [`@macrofocus/molap`](https://www.npmjs.com/package/@macrofocus/molap) is on npm.
+R, installed from this repository (`remotes::install_github("macrofocus/molap", subdir = "bindings/r")`), Rust, on
+crates.io (`cargo add molap`), and Python, C#, Dart, Elixir and Swift (`bindings/`), built from this repository: none is on
+PyPI or another registry yet. For JavaScript and TypeScript, the package [`@macrofocus/molap`](https://www.npmjs.com/package/@macrofocus/molap) is on npm.
 
 ```kotlin
 val sales = DataFrame.readCsv(csv)

@@ -941,7 +941,7 @@ remotes::install_url("https://github.com/macrofocus/molap/archive/HEAD.tar.gz", 
 ----
 
 R 4.1 or later. The package has some C code, so a compiler is needed: Xcode's command line tools on macOS
-(`+xcode-select --install+`), Rtools on Windows, gcc on Linux. Its installation downloads the C library, 3 to 6 MB, from
+(`+xcode-select --install+`), Rtools on Windows, gcc on Linux. Its installation downloads the C library, 7 to 11 MB, from
 www.molap.org and checks it against the SHA-256 in the package: for macOS on Apple silicon, Linux (x86_64 and aarch64, with
 glibc: not Alpine) and Windows (x86_64). Elsewhere, `+MOLAP_LIB+` gives the path of a `+libmolap+` and `+MOLAP_INCLUDE+` the
 folder of `+molap.h+`.
@@ -1755,7 +1755,7 @@ Run it again from `+benchmark/languages/elixir+`: `+MIX_ENV=prod mix run bench.e
 == Rust
 
 
-[.molap-status]#Ready · Rust 2024 edition · macOS arm64 · not on crates.io yet#
+[.molap-status]#Ready · Rust 1.85 · macOS arm64, Linux x86_64 and aarch64, Windows x86_64 · on crates.io#
 
 MOLAP for Rust is the crate _`+molap+`_: a safe layer over MOLAP's C library (`+libmolap+`, compiled from MOLAP's
 Kotlin sources with Kotlin/Native), so that Rust runs the same column store, expression language and operations as
@@ -1766,32 +1766,30 @@ declarations are in the crate `+molap-sys+`, written by hand after `+molap.h+`.
 [[rust-install]]
 === Install
 
-.Not published yet
-[CAUTION]
-====
-The crate is not on crates.io yet, and the C library is built for macOS on Apple silicon only for now. Build the
-library from the repository and depend on the crate by its path.
-====
+[source,sh]
+----
+cargo add molap
+----
+
+Rust 1.85 or later, on macOS (Apple silicon), Linux (x86_64 and aarch64, glibc) and Windows (x86_64, MSVC and GNU).
+
+The C library is not compiled by cargo: the crate `+molap-sys+` downloads it already built when it is compiled first (7
+to 11 MB, from www.molap.org, with `+curl+` and `+tar+`) and checks it against the SHA-256 that is in the crate. On macOS
+and Linux it is linked into the program. On Windows it is `+molap.dll+`, which the build puts beside the program: ship it
+with the program. `+cargo install+` leaves it behind: copy it beside the program from `+target/release+` of a
+build, or from https://www.molap.org/installers/libmolap/2027.1.0/libmolap-2027.1.0-windows-x86_64.tar.gz[the archive of
+libmolap].
+
+To build without a network, or with a library of your own, give the absolute path of the folder of `+libmolap.a+` (on
+Windows, of `+molap.dll+`) in `+MOLAP_LIB_DIR+`. In a checkout of the
+repository, the one built there is taken:
 
 [source,sh]
 ----
-# in a checkout of the repository: the C library, api/build/bin/macosArm64/releaseShared/libmolap.dylib
+# api/build/bin/macosArm64/releaseShared/libmolap.dylib
 ./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true
-
-# the crate and its tests
 cd bindings/rust && cargo test
 ----
-
-.Cargo.toml
-[source,toml]
-----
-[dependencies]
-molap = { path = "/path/to/molap/bindings/rust" }
-----
-
-The build script of `+molap-sys+` links `+libmolap+` from the directory in `+MOLAP_LIB_DIR+` (or that of the file in
-`+MOLAP_LIB+`), else from the checkout it is part of, and stops with a message saying how to build the library if it is
-missing.
 
 [[rust-a-quick-tour]]
 === A quick tour
@@ -1920,8 +1918,8 @@ include::{rust}/computed_columns.rs[tag=add-computed,indent=0]
 include::{rust}/missing_values.rs[tag=fill,indent=0]
 ----
 
-* _Values out:_ `+column_f64+`, `+column_i32+`, `+column_i64+`, `+column_bool+`, `+column_str+`, `+column_date+`, `+column_datetime+` (each a `+Vec<Option<T>>+`), `+column_f64_nan+` (a `+Vec<f64>+`, NaN where missing); `+columns+`, `+dtypes+` (an enum `+DataType+`), `+height+`, `+width+` and `+shape+` describe the frame; `+Display+` prints it as a table (`+{:.20}+` for 20 rows).
-* _Values in:_ `+df!+`, `+DataFrame::builder().column(…)+` and `+DataFrame::new(vec![Column::new(…)])+`; the values are copied into MOLAP. `+fill_null+` takes an `+f64+`, `+i32+` or `+i64+` (given the type of its column: `+2.5+` is refused in a column of integers), a `+bool+` or a string.
+* _Values out:_ `+column_f64+`, `+column_i32+`, `+column_i64+`, `+column_bool+`, `+column_str+`, `+column_date+`, `+column_datetime+` (each a `+Vec<Option<T>>+`), `+column_f64_nan+` (a `+Vec<f64>+`, NaN where missing); a column of another type is an error, but for `+column_str+`, which writes any as text; `+columns+`, `+dtypes+` (an enum `+DataType+`), `+height+`, `+width+` and `+shape+` describe the frame; `+Display+` prints it as a table (`+{:.20}+` for 20 rows).
+* _Values in:_ `+df!+`, `+DataFrame::builder().column(…)+` and `+DataFrame::new(vec![Column::new(…)])+`; the values are copied into MOLAP. `+fill_null+` takes an `+f64+`, `+i32+` or `+i64+` (given the type of its column: `+2.5+` is refused in a column of integers), a `+bool+`, a string, a `+molap::Date+` or a `+molap::DateTime+`.
 * _Dates:_ `+molap::Date+` (days since 1970-01-01) and `+molap::DateTime+` (microseconds since 1970-01-01T00:00, of no time zone), small types of the crate rather than a dependency: `+from_ymd+`, `+from_ymd_hms+`, `+ymd+`, ISO text with `+Display+` and `+parse+`, and `+std::time::SystemTime+` (in UTC) for `+DateTime+`. Text holding ISO dates becomes dates with `+with_column("date", "TO_DATE(date)")+`.
 * _SQL:_ `+sales.sql("SELECT … FROM self …")+` queries one frame, a `+SqlContext+` several registered under names (`+register+`, `+unregister+`, `+tables+`, `+execute+`); a query MOLAP cannot run is an `+Error::Molap+` saying why and where.
 * _Memory:_ a frame is released when dropped; a frame derived from another stays valid after that other is dropped. `+clone+` is another handle on the same frame (nothing is copied, frames never change); a `+SqlContext+` keeps the frames registered alive and is released when dropped.
@@ -1953,11 +1951,11 @@ Run it again from `+benchmark/languages/rust+`: `+cargo run --release+`.
 [[rust-limits]]
 === Limits
 
-* _macOS on Apple silicon only_ for now: the C library is built for `+macosArm64+`. Linux and Windows will come with the crate on crates.io.
-* _Not on crates.io yet_.
+* _No C library_ for macOS on Intel, Windows on ARM, musl (Alpine Linux) or WebAssembly.
 * _A smaller API than Kotlin's._ The crate exposes the operations of the C library (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series operations, spatial operations and live views that follow their source are in the Kotlin API only.
 * _No zero-copy exchange_ with Arrow or Polars yet: frames move through Parquet bytes or columns copied.
 * _Dates_ in a CSV file are read as text (`+TO_DATE+` converts them); times of day and time zones have no Rust type yet (an `+instant+` column is read as a `+DateTime+` in UTC). Parquet keeps date-times to the microsecond.
+* _Views over views._ The library calls itself once per view: in a loop that adds a column or rows to the frame of the turn before, call `+collect()+` every hundred turns or so, or give all the frames to one `+DataFrame::concat+`. Thousands of views over one another exhaust the stack and end the program.
 * _Size:_ `+libmolap.dylib+` is about 8 MB, as it carries MOLAP and the Kotlin/Native runtime.
 
 [[swift]]

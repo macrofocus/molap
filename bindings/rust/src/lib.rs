@@ -9,6 +9,10 @@
 //! copies one into columns). Expressions are in MOLAP's language: `"price > 100 AND city = 'Zurich'"`,
 //! `"price * quantity"`, `"IF quantity > 10 THEN 'bulk' ELSE 'retail'"`.
 //!
+//! The [guide](https://www.molap.org/documentation/rust/) has examples of every operation. The C library is downloaded when
+//! the crate `molap-sys` is compiled first; on Windows, `molap.dll` must be beside the program (the
+//! [README](https://crates.io/crates/molap) says more).
+//!
 //! SQL queries a frame ([`DataFrame::sql`], the table `self`) or several registered in a [`SqlContext`]; dates go in and
 //! out as [`Date`] and [`DateTime`].
 //!

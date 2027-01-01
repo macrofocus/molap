@@ -49,7 +49,7 @@ impl SqlContext {
         NonNull::new(unsafe { sys::molap_context_new() }).map(|raw| SqlContext { raw }).ok_or_else(last_error)
     }
 
-    /// Registers [frame] as the table [name] (in place of a frame of that name); calls chain:
+    /// Registers `frame` as the table `name` (in place of a frame of that name); calls chain:
     /// `sql.register("sales", &sales)?.register("cities", &cities)?`.
     pub fn register(&mut self, name: &str, frame: &DataFrame) -> Result<&mut Self> {
         let name = c_string(name)?;
@@ -58,7 +58,7 @@ impl SqlContext {
         Ok(self)
     }
 
-    /// Removes the table [name]: `true` if there was one.
+    /// Removes the table `name`: `true` if there was one.
     pub fn unregister(&mut self, name: &str) -> Result<bool> {
         let name = c_string(name)?;
         // SAFETY: a valid handle and C string.
@@ -74,17 +74,12 @@ impl SqlContext {
         Ok(if names.is_empty() { Vec::new() } else { names.split('\n').map(str::to_string).collect() })
     }
 
-    /// The result of the SQL [query] over the tables registered. An invalid or unsupported query is an
+    /// The result of the SQL `query` over the tables registered. An invalid or unsupported query is an
     /// [`Error::Molap`](crate::Error::Molap) whose message says why and where in the query.
     pub fn execute(&self, query: &str) -> Result<DataFrame> {
         let query = c_string(query)?;
         // SAFETY: a valid handle and C string; the frame returned is owned by the result.
         unsafe { DataFrame::from_raw(sys::molap_context_execute(self.raw.as_ptr(), query.as_ptr())) }
-    }
-
-    /// The handle, for the C API (still owned by this context).
-    pub fn raw(&self) -> *mut sys::molap_context {
-        self.raw.as_ptr()
     }
 }
 
@@ -95,7 +90,7 @@ impl fmt::Debug for SqlContext {
 }
 
 impl DataFrame {
-    /// The result of the SQL [query] over this frame, the table `self`:
+    /// The result of the SQL `query` over this frame, the table `self`:
     /// `sales.sql("SELECT city, SUM(units) AS units FROM self GROUP BY city")`. An invalid or unsupported query is an
     /// [`Error::Molap`](crate::Error::Molap) whose message says why and where in the query.
     pub fn sql(&self, query: &str) -> Result<DataFrame> {

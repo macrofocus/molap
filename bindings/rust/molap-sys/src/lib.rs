@@ -9,21 +9,21 @@
 
 use std::os::raw::c_char;
 
-/// A MOLAP data frame (opaque), released with [molap_free].
+/// A MOLAP data frame (opaque), released with `molap_free`.
 #[repr(C)]
 pub struct molap_frame {
     _private: [u8; 0],
     _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
 }
 
-/// A frame being built from columns (opaque), released by [molap_builder_finish] or [molap_builder_free].
+/// A frame being built from columns (opaque), released by `molap_builder_finish` or `molap_builder_free`.
 #[repr(C)]
 pub struct molap_builder {
     _private: [u8; 0],
     _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
 }
 
-/// Frames registered under names to be queried in SQL (opaque), released with [molap_context_free].
+/// Frames registered under names to be queried in SQL (opaque), released with `molap_context_free`.
 #[repr(C)]
 pub struct molap_context {
     _private: [u8; 0],
@@ -156,6 +156,12 @@ unsafe extern "C" {
     pub fn molap_fill_null_f64(frame: *const molap_frame, name: *const c_char, value: f64) -> *mut molap_frame;
     pub fn molap_fill_null_i64(frame: *const molap_frame, name: *const c_char, value: i64) -> *mut molap_frame;
     pub fn molap_fill_null_bool(frame: *const molap_frame, name: *const c_char, value: u8) -> *mut molap_frame;
+    pub fn molap_fill_null_date(frame: *const molap_frame, name: *const c_char, epoch_days: i32) -> *mut molap_frame;
+    pub fn molap_fill_null_datetime(
+        frame: *const molap_frame,
+        name: *const c_char,
+        epoch_micros: i64,
+    ) -> *mut molap_frame;
     pub fn molap_fill_null_str(
         frame: *const molap_frame,
         name: *const c_char,

@@ -25,7 +25,7 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// The year, month and day of the date [days] after 1970-01-01 (H. Hinnant's civil_from_days).
+/// The year, month and day of the date `days` after 1970-01-01 (H. Hinnant's civil_from_days).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -61,12 +61,12 @@ fn days_in_month(year: i64, month: u32) -> u32 {
 pub struct Date(i32);
 
 impl Date {
-    /// The date [days] after 1970-01-01 (before it if negative).
+    /// The date `days` after 1970-01-01 (before it if negative).
     pub const fn from_days(days: i32) -> Date {
         Date(days)
     }
 
-    /// The date of the [year], [month] (1 to 12) and [day] (1 to 31), `None` if there is no such day or it is out of
+    /// The date of the `year`, `month` (1 to 12) and `day` (1 to 31), `None` if there is no such day or it is out of
     /// range (about ±5.8 million years).
     pub fn from_ymd(year: i32, month: u32, day: u32) -> Option<Date> {
         if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year as i64, month) {
@@ -100,26 +100,32 @@ impl Date {
         self.ymd().2
     }
 
-    /// The start of the day.
+    /// The start of the day (the first or the last [`DateTime`] there is for a day beyond their range, about ±292,000
+    /// years).
     pub fn at_midnight(self) -> DateTime {
-        DateTime(self.0 as i64 * MICROS_PER_DAY)
+        DateTime((self.0 as i64).saturating_mul(MICROS_PER_DAY))
     }
 
-    /// The date-time of this day at [hour]:[minute]:[second], `None` if out of range.
+    /// The date-time of this day at `hour`:`minute`:`second`, `None` if out of range.
     pub fn and_hms(self, hour: u32, minute: u32, second: u32) -> Option<DateTime> {
         if hour > 23 || minute > 59 || second > 59 {
             return None;
         }
-        let seconds = (hour * 3600 + minute * 60 + second) as i64;
-        Some(DateTime(self.at_midnight().0 + seconds * MICROS_PER_SECOND))
+        let of_day = (hour * 3600 + minute * 60 + second) as i64 * MICROS_PER_SECOND;
+        (self.0 as i64).checked_mul(MICROS_PER_DAY)?.checked_add(of_day).map(DateTime)
     }
 }
 
-/// `YYYY-MM-DD`
+/// `YYYY-MM-DD`, the year with its sign before 0 and after 9999 (`-0044-03-15`, `+12345-01-01`)
 impl fmt::Display for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (y, m, d) = self.ymd();
-        write!(f, "{y:04}-{m:02}-{d:02}")
+        let sign = match y {
+            ..0 => "-",
+            0..=9999 => "",
+            _ => "+",
+        };
+        write!(f, "{sign}{:04}-{m:02}-{d:02}", y.unsigned_abs())
     }
 }
 
@@ -142,7 +148,7 @@ fn number<T: FromStr>(s: &str, digits: std::ops::RangeInclusive<usize>) -> Optio
 fn parse_date(s: &str) -> Option<Date> {
     let (sign, rest) = match s.strip_prefix('-') {
         Some(rest) => (-1, rest),
-        None => (1, s),
+        None => (1, s.strip_prefix('+').unwrap_or(s)),
     };
     let mut parts = rest.splitn(3, '-');
     let year: i32 = number(parts.next()?, 4..=7)?;
@@ -175,7 +181,7 @@ impl FromStr for Date {
 pub struct DateTime(i64);
 
 impl DateTime {
-    /// The date-time [micros] microseconds after 1970-01-01T00:00 (before it if negative).
+    /// The date-time `micros` microseconds after 1970-01-01T00:00 (before it if negative).
     pub const fn from_micros(micros: i64) -> DateTime {
         DateTime(micros)
     }
@@ -207,22 +213,23 @@ impl DateTime {
         )
     }
 
-    /// This date-time plus [micros] microseconds.
+    /// This date-time plus `micros` microseconds (the first or the last there is if beyond their range).
     pub const fn plus_micros(self, micros: i64) -> DateTime {
-        DateTime(self.0 + micros)
+        DateTime(self.0.saturating_add(micros))
     }
 
-    /// The instant of this date-time read in UTC.
-    pub fn to_system_time(self) -> SystemTime {
+    /// The instant of this date-time read in UTC, `None` if the system cannot hold it (before 1601 on Windows).
+    pub fn to_system_time(self) -> Option<SystemTime> {
         let micros = Duration::from_micros(self.0.unsigned_abs());
-        if self.0 >= 0 { UNIX_EPOCH + micros } else { UNIX_EPOCH - micros }
+        if self.0 >= 0 { UNIX_EPOCH.checked_add(micros) } else { UNIX_EPOCH.checked_sub(micros) }
     }
 
     /// The date-time in UTC of an instant, to the microsecond (truncated).
     pub fn from_system_time(time: SystemTime) -> DateTime {
+        let micros = |d: Duration| i64::try_from(d.as_micros()).unwrap_or(i64::MAX);
         match time.duration_since(UNIX_EPOCH) {
-            Ok(after) => DateTime(after.as_micros() as i64),
-            Err(before) => DateTime(-(before.duration().as_micros() as i64)),
+            Ok(after) => DateTime(micros(after)),
+            Err(before) => DateTime(-micros(before.duration())),
         }
     }
 }
@@ -236,12 +243,6 @@ impl From<Date> for DateTime {
 impl From<SystemTime> for DateTime {
     fn from(time: SystemTime) -> Self {
         DateTime::from_system_time(time)
-    }
-}
-
-impl From<DateTime> for SystemTime {
-    fn from(time: DateTime) -> Self {
-        time.to_system_time()
     }
 }
 
@@ -279,7 +280,7 @@ fn parse_date_time(s: &str) -> Option<DateTime> {
         }
         None => 0,
     };
-    Some(date.and_hms(hour, minute, second)?.plus_micros(micros as i64))
+    date.and_hms(hour, minute, second)?.0.checked_add(micros as i64).map(DateTime)
 }
 
 /// `YYYY-MM-DDTHH:MM[:SS[.ffffff]]` (or a space for the `T`)
@@ -324,8 +325,21 @@ mod tests {
     #[test]
     fn system_time() {
         let t = DateTime::from_ymd_hms(2026, 3, 1, 8, 30, 0).unwrap().plus_micros(7);
-        assert_eq!(DateTime::from(t.to_system_time()), t);
+        assert_eq!(DateTime::from(t.to_system_time().unwrap()), t);
         let before = DateTime::from_micros(-1_234_567);
-        assert_eq!(DateTime::from(SystemTime::from(before)), before);
+        assert_eq!(DateTime::from(before.to_system_time().unwrap()), before);
+    }
+
+    #[test]
+    fn far_years() {
+        for (y, text) in [(-44, "-0044-03-15"), (0, "0000-03-15"), (9999, "9999-03-15"), (12345, "+12345-03-15")] {
+            let d = Date::from_ymd(y, 3, 15).unwrap();
+            assert_eq!(d.to_string(), text);
+            assert_eq!(text.parse(), Ok(d));
+        }
+        assert!("1000000-01-01T00:00".parse::<DateTime>().is_err());
+        assert_eq!(Date::from_days(i32::MAX).and_hms(1, 1, 1), None);
+        assert_eq!(Date::from_days(i32::MAX).at_midnight().micros(), i64::MAX);
+        assert_eq!(Date::from_days(i32::MIN).at_midnight().plus_micros(-1).micros(), i64::MIN);
     }
 }

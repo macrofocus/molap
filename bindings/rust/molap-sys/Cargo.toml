@@ -2,12 +2,14 @@
 name = "molap-sys"
 version = "2027.1.0"
 edition = "2024"
+rust-version = "1.85"
 description = "The C API of MOLAP (molap.h), declared by hand; links libmolap, the C library of MOLAP"
 links = "molap"
 build = "build.rs"
 license = "Apache-2.0"
 homepage = "https://www.molap.org"
-documentation = "https://www.molap.org/documentation/"
+repository = "https://github.com/macrofocus/molap"
+documentation = "https://docs.rs/molap-sys"
 readme = "README.md"
 keywords = ["dataframe", "molap", "ffi", "sys"]
 categories = ["external-ffi-bindings"]

@@ -18,7 +18,7 @@ team should a package download pre-compiled software"), we ask for that agreemen
   asks for static libraries on Windows too: to be settled before a submission;
 * fails with an informative message if neither is possible.
 
-The download is 3.3 to 6.3 MB per platform (a timeout of at least 600 s is set). Nothing is written outside the package's
+The download is 7.1 to 10.5 MB per platform (a timeout of at least 600 s is set). Nothing is written outside the package's
 build directory, which `cleanup` empties.
 
 ## Threads

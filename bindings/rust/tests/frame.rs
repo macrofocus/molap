@@ -348,3 +348,130 @@ fn builder_errors_release_the_builder() {
     let dup = DataFrame::builder().column("a", [1.0, 2.0]).column("a", [3.0, 4.0]).build();
     assert!(matches!(dup, Err(Error::Shape(_))), "{dup:?}");
 }
+
+#[test]
+fn files_whose_name_is_not_ascii() {
+    let folder = std::env::temp_dir().join(format!("molap-Zürich-東京-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let df = molap::df!("city" => ["Zürich", "Genève"], "n" => [1, 2]).unwrap();
+    let (csv, parquet) = (folder.join("été.csv"), folder.join("été.parquet"));
+    df.write_csv(&csv).unwrap();
+    df.write_parquet(&parquet).unwrap();
+    for read in [DataFrame::read_csv(&csv).unwrap(), DataFrame::read_parquet(&parquet).unwrap()] {
+        assert_eq!(read.to_csv().unwrap(), df.to_csv().unwrap());
+    }
+    let missing = DataFrame::read_csv(folder.join("où.csv")).unwrap_err().to_string();
+    assert!(missing.contains("où.csv"), "{missing}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn rows_beyond_the_last() {
+    let df = molap::df!("n" => [1, 2, 3, 4, 5]).unwrap();
+    for n in [usize::MAX, 1 << 31, (1 << 32) + 2] {
+        assert_eq!(df.head(n).unwrap().height(), 5);
+        assert_eq!(df.tail(n).unwrap().height(), 5);
+        assert_eq!(df.slice(2, n).unwrap().column_i32("n").unwrap(), [Some(3), Some(4), Some(5)]);
+        assert_eq!(df.slice(n, 2).unwrap().height(), 0);
+    }
+    assert_eq!(df.slice(usize::MAX, usize::MAX).unwrap().height(), 0);
+}
+
+#[test]
+fn two_columns_of_the_same_name_are_an_error_at_once() {
+    let df = molap::df!("a" => [1], "b" => [2]).unwrap();
+    assert!(df.rename("a", "b").unwrap_err().to_string().contains("b"));
+    let other = molap::df!("a" => [1], "b" => [3]).unwrap();
+    assert!(df.join(&other, JoinArgs::new(["a"]).suffix("")).is_err());
+}
+
+#[test]
+fn values_read_as_another_type_are_an_error() {
+    let df = molap::df!(
+        "s" => ["a", "12"], "b" => [true, false], "i" => [1, 2], "l" => [i64::MAX, 7], "f" => [1.0, 2.5],
+        "d" => [Date::from_days(1), Date::from_days(2)], "none" => [None::<f64>, None],
+    )
+    .unwrap();
+    for name in ["s", "b", "d"] {
+        assert!(df.column_f64(name).is_err(), "{name}");
+        assert!(df.column_f64_nan(name).is_err(), "{name}");
+        assert!(df.column_i32(name).is_err(), "{name}");
+        assert!(df.column_i64(name).is_err(), "{name}");
+    }
+    assert!(df.column_bool("s").is_err() && df.column_bool("i").is_err());
+    assert_eq!(df.column_i64("i").unwrap(), [Some(1), Some(2)]);
+    assert_eq!(df.column_f64("i").unwrap(), [Some(1.0), Some(2.0)]);
+    assert!(df.column_i32("l").unwrap_err().to_string().contains("9223372036854775807"));
+    assert!(df.column_i64("f").unwrap_err().to_string().contains("2.5"));
+    assert_eq!(df.head(1).unwrap().column_i32("f").unwrap(), [Some(1)]);
+    assert_eq!(df.column_i32("none").unwrap(), [None, None]);
+    // a column without values is of text in a CSV file
+    let csv = DataFrame::from_str_csv("n,empty\n1,\n2,\n").unwrap();
+    assert_eq!(csv.column_f64("empty").unwrap(), [None, None]);
+    assert_eq!(csv.column_i32("empty").unwrap(), [None, None]);
+    assert_eq!(csv.column_i64("empty").unwrap(), [None, None]);
+    assert_eq!(csv.column_bool("empty").unwrap(), [None, None]);
+    assert!(csv.column_f64_nan("empty").unwrap().iter().all(|v| v.is_nan()));
+    let no_rows = df.filter("i > 5").unwrap();
+    assert_eq!(no_rows.column_f64("s").unwrap(), []);
+}
+
+#[test]
+fn columns_without_values_keep_their_type() {
+    let types = |df: &DataFrame| df.dtypes().iter().map(|t| t.to_string()).collect::<Vec<_>>();
+    let nulls = molap::df!(
+        "f" => [None::<f64>, None], "i" => [None::<i32>, None], "l" => [None::<i64>, None], "b" => [None::<bool>, None],
+        "s" => [None::<&str>, None], "d" => [None::<Date>, None], "t" => [None::<DateTime>, None], "n" => [1, 2],
+    )
+    .unwrap();
+    assert_eq!(types(&nulls), ["f64", "i32", "i64", "bool", "str", "date", "datetime", "i32"]);
+    assert_eq!(nulls.shape(), (2, 8));
+    assert_eq!(nulls.column_i32("n").unwrap(), [Some(1), Some(2)]);
+    assert_eq!(nulls.column_str("s").unwrap(), [None, None]);
+    assert_eq!(nulls.with_column("x", "f * 2").unwrap().column_f64("x").unwrap(), [None, None]);
+    let empty = molap::df!("s" => Vec::<String>::new(), "d" => Vec::<Date>::new(), "i" => Vec::<Option<i32>>::new());
+    let empty = empty.unwrap();
+    assert_eq!((types(&empty), empty.height()), (vec!["str".into(), "date".into(), "i32".into()], 0));
+}
+
+#[test]
+fn nulls_filled_with_dates_and_within_the_type() {
+    let (day, time) = (Date::from_ymd(2026, 3, 1).unwrap(), DateTime::from_ymd_hms(2026, 3, 1, 8, 30, 0).unwrap());
+    let df = molap::df!(
+        "d" => [None, Some(Date::from_days(0))], "t" => [None, Some(DateTime::from_micros(0))], "i" => [None, Some(1)],
+        "l" => [None, Some(1i64)], "f" => [None, Some(0.5)],
+    )
+    .unwrap();
+    assert_eq!(df.fill_null("d", day).unwrap().column_date("d").unwrap()[0], Some(day));
+    assert_eq!(df.fill_null("t", time).unwrap().column_datetime("t").unwrap()[0], Some(time));
+    assert!(df.fill_null("i", 1i64 << 40).is_err() && df.fill_null("i", 1e12).is_err());
+    assert!(df.fill_null("l", 1e30).is_err());
+    assert_eq!(df.fill_null("i", 2.0).unwrap().column_i32("i").unwrap()[0], Some(2));
+    assert_eq!(df.fill_null("l", i64::MAX).unwrap().column_i64("l").unwrap()[0], Some(i64::MAX));
+    assert_eq!(df.fill_null("f", 1e30).unwrap().column_f64("f").unwrap()[0], Some(1e30));
+}
+
+#[test]
+fn columns_of_no_single_type() {
+    // a column of nulls of no type, then one of numbers
+    let none = DataFrame::from_str_json(r#"[{"x": null}]"#).unwrap();
+    let mixed = none.vstack(&molap::df!("x" => [1.0, 2.0]).unwrap()).unwrap();
+    assert_eq!(mixed.column_f64("x").unwrap(), [None, Some(1.0), Some(2.0)]);
+    assert_eq!(mixed.column_i32("x").unwrap(), [None, Some(1), Some(2)]);
+    let text = none.vstack(&molap::df!("x" => ["a"]).unwrap()).unwrap();
+    assert!(text.column_f64("x").is_err() && text.column_bool("x").is_err());
+    let flags = none.vstack(&molap::df!("x" => [true, false]).unwrap()).unwrap();
+    assert_eq!(flags.column_bool("x").unwrap(), [None, Some(true), Some(false)]);
+    assert!(flags.column_f64("x").is_err());
+}
+
+/// 2.1 GB of text, which the library cannot give at once: takes 10 GB of memory (`cargo test --release -- --ignored`).
+#[test]
+#[ignore]
+fn a_column_of_more_than_two_gib_of_text() {
+    let mib = "x".repeat(1 << 20);
+    let df = molap::df!("n" => (0..2100).collect::<Vec<i32>>()).unwrap();
+    let df = df.with_column("t", &format!("'{mib}'")).unwrap();
+    let text = df.column_str("t").unwrap();
+    assert!(text.len() == 2100 && text.iter().all(|t| t.as_deref() == Some(mib.as_str())));
+}

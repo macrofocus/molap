@@ -13,9 +13,10 @@ The version of this file is {molap-version}. The guide is at https://www.molap.o
 | JavaScript, TypeScript | The package `@macrofocus/molap` (`npm install @macrofocus/molap`) | On npm |
 | Python | The package `molap` | Not on PyPI yet |
 | R (4.1 or later, a C compiler) | The package `molap` (`remotes::install_github("macrofocus/molap", subdir = "bindings/r")`) | From GitHub, not on CRAN |
-| C#, Dart, Elixir, Rust, Swift | A binding over the C library `libmolap` | Not on their registries yet |
+| Rust (1.85 or later) | The crate `molap` (`cargo add molap`) | On crates.io |
+| C#, Dart, Elixir, Swift | A binding over the C library `libmolap` | Not on their registries yet |
 
-Do not write `pip install molap`, `cargo add molap`, `install.packages("molap")` or their like: these packages are not published. Kotlin/Native artifacts are published for `molap`, `molap-csv` and `molap-graphfiles` (iOS, macOS arm64, Linux, Windows) and, for iOS only, `molap-geojson`, `molap-shapefile` and `molap-raster`; the other modules are not for native targets, so put them in `jvmMain`, `jsMain` or `wasmJsMain`, not in `commonMain`, of a project that has one. MOLAP is open source under the Apache License 2.0: https://github.com/macrofocus/molap.
+Do not write `pip install molap`, `dotnet add package Molap`, `install.packages("molap")` or their like: these packages are not published. Kotlin/Native artifacts are published for `molap`, `molap-csv` and `molap-graphfiles` (iOS, macOS arm64, Linux, Windows) and, for iOS only, `molap-geojson`, `molap-shapefile` and `molap-raster`; the other modules are not for native targets, so put them in `jvmMain`, `jsMain` or `wasmJsMain`, not in `commonMain`, of a project that has one. MOLAP is open source under the Apache License 2.0: https://github.com/macrofocus/molap.
 
 ## Installation
 

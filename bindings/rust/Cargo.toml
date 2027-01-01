@@ -2,10 +2,12 @@
 name = "molap"
 version = "2027.1.0"
 edition = "2024"
-description = "MOLAP data frames in Rust: a safe binding over the C library of MOLAP (molap.h)"
+rust-version = "1.85"
+description = "Data frames: CSV, JSON and Parquet, filters, computed columns, grouping, joins, pivots and SQL, over the C library of MOLAP"
 license = "Apache-2.0"
 homepage = "https://www.molap.org"
-documentation = "https://www.molap.org/documentation/"
+repository = "https://github.com/macrofocus/molap"
+documentation = "https://docs.rs/molap"
 readme = "README.md"
 keywords = ["dataframe", "molap", "sql", "csv", "parquet"]
 categories = ["data-structures", "database", "science"]
