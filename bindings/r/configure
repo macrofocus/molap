@@ -2,14 +2,16 @@
 # Finds MOLAP's C library (libmolap) and its header molap.h, and writes src/Makevars (src/Makevars.win when run by
 # configure.win as "./configure win"). Looked for in this order:
 #   1. MOLAP_LIB and MOLAP_INCLUDE, if set: the path of the library (libmolap.a, or a shared libmolap.dylib / .so /
-#      .dll) and the folder of molap.h (default: the include folder beside the library's lib folder);
+#      .dll with molap.def beside it) and the folder of molap.h (default: the include folder beside the library's lib folder);
 #   2. pkg-config, if it knows a package molap;
 #   3. the library built in the repository of MOLAP, when the package is installed from there
 #      (api/build/bin/<target>/releaseStatic/libmolap.a, else releaseShared):
 #        ./gradlew :molap-api:linkReleaseStaticMacosArm64 -PnativeEnabled=true
-#   4. the static library of this platform listed in tools/libmolap.sha256, downloaded (tools/libmolap.R) from
+#   4. the library of this platform listed in tools/libmolap.sha256, downloaded (tools/libmolap.R) from
 #      https://www.molap.org/installers/libmolap/<version>/ or MOLAP_DOWNLOAD_URL, and checked against its SHA-256.
-# A static library is linked into the package; a shared one is found at run time through an rpath to its folder.
+# A static library is linked into the package; a shared one is found at run time through an rpath to its folder. On
+# Windows it is the shared one of the archive, molap.dll, installed with the package as libmolap.dll: the linker of Rtools
+# (GNU ld) cannot read the static one, an object of some 52,000 sections where it counts to 32,767.
 # MOLAP_LIBS replaces the system libraries the static library is linked with.
 
 win=no
@@ -35,8 +37,12 @@ case "$os" in
     esac
     shared=so
     system_libs="-lstdc++ -ldl -lm -lpthread -Wl,--defsym,__cxa_demangle=Konan_cxa_demangle" ;;
-  Windows|MINGW*|MSYS*) platform=windows-x86_64; target=mingwX64; shared=dll
-    system_libs="-lstdc++ -lbcrypt -lwinpthread" ;;
+  Windows|MINGW*|MSYS*)
+    # the processor of R, not that of the shell: Rtools runs an x86_64 shell on ARM too
+    [ "$win" = yes ] && arch=$("${R_HOME}/bin${R_ARCH_BIN}/Rscript.exe" -e 'cat(R.version$arch)' 2>/dev/null)
+    platform="windows-${arch:-x86_64}"; target=none; shared=dll
+    [ "$platform" = windows-x86_64 ] && target=mingwX64
+    system_libs="-lstdc++ -lbcrypt -lshlwapi -lwinpthread" ;;
   *) platform="$os-$arch"; target=none; shared=so; system_libs="" ;;
 esac
 [ -n "$MOLAP_LIBS" ] && system_libs="$MOLAP_LIBS"
@@ -67,8 +73,10 @@ fi
 
 # 3. the repository
 if [ -z "$lib" ] && [ -z "$how" ] && [ "$target" != none ]; then
-  for candidate in "$repository/build/bin/$target/releaseStatic/libmolap.a" \
-                   "$repository/build/bin/$target/releaseShared/libmolap.$shared"; do
+  static="$repository/build/bin/$target/releaseStatic/libmolap.a"
+  built="$repository/build/bin/$target/releaseShared/libmolap.$shared"
+  [ "$win" = yes ] && static="" && built="$repository/build/bin/$target/releaseShared/molap.dll"
+  for candidate in "$static" "$built"; do
     if [ -f "$candidate" ] && [ -f "$repository/include/molap.h" ]; then
       lib="$candidate"
       include="${MOLAP_INCLUDE:-$repository/include}"
@@ -87,6 +95,7 @@ if [ -z "$lib" ] && [ -z "$how" ]; then
   fi
   if "$rscript" tools/libmolap.R "$platform" "$here/libmolap"; then
     lib="$here/libmolap/lib/libmolap.a"
+    [ "$win" = yes ] && lib="$here/libmolap/lib/molap.dll"
     include="$here/libmolap/include"
     how="download"
   else
@@ -114,10 +123,23 @@ if [ -n "$lib" ]; then
   cflags="-I\"$include\""
   case "$lib_file" in
     *.a) libs="\"$lib_dir/$lib_file\" $system_libs" ;;
+    *.dll)
+      # Under another name than the molap.dll R makes of the package, which would else import from itself: an import
+      # library naming libmolap.dll, and the library in src, whose DLLs R installs with the package's own
+      def="$lib_dir/${lib_file%.dll}.def"
+      if [ ! -f "$def" ]; then
+        echo "configure: $def not found, the exports of $lib_file" >&2
+        exit 1
+      fi
+      dlltool=$("${R_HOME}/bin${R_ARCH_BIN}/R.exe" CMD config DLLTOOL 2>/dev/null)
+      command -v "$dlltool" >/dev/null 2>&1 || dlltool=dlltool
+      mkdir -p libmolap/import
+      "$dlltool" -D libmolap.dll -d "$def" -l libmolap/import/libmolap.dll.a || exit 1
+      cp "$lib_dir/$lib_file" src/libmolap.dll || exit 1
+      libs="../libmolap/import/libmolap.dll.a" ;;
     *)
       lib_name=$(echo "$lib_file" | sed -e 's/^lib//' -e 's/\.[^.]*$//')
-      libs="-L\"$lib_dir\" -l$lib_name"
-      [ "$win" = yes ] || libs="$libs -Wl,-rpath,\"$lib_dir\"" ;;
+      libs="-L\"$lib_dir\" -l$lib_name -Wl,-rpath,\"$lib_dir\"" ;;
   esac
   echo "configure: libmolap from $how: $lib_dir/$lib_file, molap.h in $include"
 else

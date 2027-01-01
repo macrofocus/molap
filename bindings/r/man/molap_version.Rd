@@ -7,7 +7,7 @@
 molap_version()
 }
 \value{
-The version of the C library the package is linked to, as a string such as \code{"2027.0.0"}.
+The version of the C library the package is linked to, as a string such as \code{"2027.1.0"}.
 }
 \description{
 The version of MOLAP's C library

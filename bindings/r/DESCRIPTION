@@ -3,20 +3,22 @@ Type: Package
 Title: Fast Data Frames with an Expression Language and 'SQL'
 Version: 2027.1.0
 Authors@R: c(
-    person("Luc", "Girardin", email = "info@macrofocus.com", role = c("aut", "cre")),
+    person("Luc", "Girardin", email = "luc.girardin@macrofocus.com", role = c("aut", "cre")),
     person("Macrofocus GmbH", role = c("cph", "fnd")))
 Description: Data frames of 'MOLAP' <https://www.molap.org>, the data frame library of Macrofocus, through its C
     library 'libmolap': reading 'CSV', 'JSON' and 'Parquet', filters and computed columns in an expression
     language, sorting, grouping, joins, reshaping, statistics and 'SQL' queries, in functions that fit R's pipes,
     with conversion to and from data frames. The operations run in the compiled library, in parallel.
 License: Apache License (== 2.0)
-URL: https://www.molap.org
+URL: https://www.molap.org, https://www.molap.org/documentation/r/, https://github.com/macrofocus/molap
+BugReports: https://github.com/macrofocus/molap/issues
+Copyright: file inst/NOTICE
 Depends: R (>= 4.1.0)
 Imports: stats, utils
 Suggests: testthat (>= 3.0.0)
 SystemRequirements: libmolap (the C library of 'MOLAP'): found by configure through MOLAP_LIB or pkg-config, else
-    its static build for the platform downloaded from <https://www.molap.org/installers/libmolap/> and checked
-    against the SHA-256 of tools/libmolap.sha256
+    its static build for the platform (macOS arm64, Linux x86_64 and aarch64 with glibc, Windows x86_64) downloaded
+    from www.molap.org, at a fixed version, and checked against the SHA-256 of tools/libmolap.sha256
 Config/testthat/edition: 3
 Encoding: UTF-8
 NeedsCompilation: yes

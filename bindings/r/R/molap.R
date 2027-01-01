@@ -31,7 +31,7 @@
 
 #' The version of MOLAP's C library
 #'
-#' @return The version of the C library the package is linked to, as a string such as `"2027.0.0"`.
+#' @return The version of the C library the package is linked to, as a string such as `"2027.1.0"`.
 #' @export
 #' @examples
 #' molap_version()

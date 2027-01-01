@@ -913,7 +913,7 @@ python benchmark/languages/python/bench.py   # writes benchmark/results/language
 == R
 
 
-[.molap-status]#Ready · macOS on Apple silicon · not on CRAN yet#
+[.molap-status]#Ready · from GitHub, not on CRAN yet · macOS, Linux, Windows#
 
 The R package `+molap+` gives MOLAP's frames to R through MOLAP's C library, `+libmolap+` (Kotlin/Native): a
 `+molap_frame+` is an external pointer to a frame of the library, released by R's garbage collector, and every
@@ -924,22 +924,34 @@ frames.
 [[r-install]]
 === Install
 
-Nothing is published yet: the package and the library are built from the repository. The C library first (macOS on
-Apple silicon for now), then the package, from the root of the repository:
+From GitHub, in R:
+
+[source,r]
+----
+install.packages("remotes")
+remotes::install_github("macrofocus/molap", subdir = "bindings/r")
+----
+
+GitHub limits the anonymous requests of a network, which a busy one reaches ("cannot open URL
+'https://api.github.com/…'"). This does the same without them:
+
+[source,r]
+----
+remotes::install_url("https://github.com/macrofocus/molap/archive/HEAD.tar.gz", subdir = "bindings/r")
+----
+
+R 4.1 or later. The package has some C code, so a compiler is needed: Xcode's command line tools on macOS
+(`+xcode-select --install+`), Rtools on Windows, gcc on Linux. Its installation downloads the C library, 3 to 6 MB, from
+www.molap.org and checks it against the SHA-256 in the package: for macOS on Apple silicon, Linux (x86_64 and aarch64, with
+glibc: not Alpine) and Windows (x86_64). Elsewhere, `+MOLAP_LIB+` gives the path of a `+libmolap+` and `+MOLAP_INCLUDE+` the
+folder of `+molap.h+`.
+
+From the repository, the library built there is linked instead:
 
 [source,sh]
 ----
-./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true   # api/build/bin/macosArm64/releaseShared/libmolap.dylib
-
+./gradlew :molap-api:linkReleaseStaticMacosArm64 -PnativeEnabled=true   # or LinuxX64, LinuxArm64, MingwX64
 R CMD INSTALL bindings/r
-----
-
-The package's `+configure+` script links the library built in the repository, or the one named by `+MOLAP_LIB+` (with
-`+MOLAP_INCLUDE+` the folder of `+molap.h+`), so a C compiler is needed (Xcode's command line tools). Its tests and the
-examples of this page are run with testthat:
-
-[source,sh]
-----
 Rscript -e 'library(molap); testthat::test_dir("bindings/r/tests/testthat")'   # the binding
 Rscript examples/r/run.R                                                        # the examples shown on this site
 ----
@@ -1103,8 +1115,8 @@ Rscript benchmark/languages/r/bench.R   # writes benchmark/results/languages/r-*
 [[r-limits]]
 === Limits
 
-* _macOS on Apple silicon only, for now._ The C library is built for `+macosArm64+`; Linux and Windows builds, and a package on CRAN or r-universe with the library inside, are to come.
-* _Not on CRAN yet_.
+* _No Intel Macs, no Alpine Linux, no Windows on ARM._ The library is built for macOS on Apple silicon, Linux with glibc and Windows on x86_64.
+* _Not on CRAN yet_: it is installed from GitHub.
 * _A smaller API than Kotlin's._ The package has the operations of the common API (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL queries, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only.
 * _No dplyr verbs._ The functions are `+molap_*+` functions with expressions as strings, not methods of dplyr's generics; convert with `+as.data.frame()+` to use dplyr on a result.
 * _Frames do not survive a session._ A `+molap_frame+` saved with `+saveRDS+` or in `+.RData+` comes back invalid (it says so when printed); save the data with `+molap_write_parquet+` instead.

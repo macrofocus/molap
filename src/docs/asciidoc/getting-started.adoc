@@ -95,8 +95,9 @@ The npm package `+@macrofocus/molap+`, compiled from the same Kotlin, with TypeS
 
 .Python and the others
 --
-A Python binding over MOLAP's C library, built from the repository and not yet on PyPI: see <<python>>. R, C&#35;,
-Dart, Elixir, Rust and Swift have bindings over the same library, each in its chapter of <<part-languages>>.
+A Python binding over MOLAP's C library, built from the repository and not yet on PyPI: see <<python>>. C&#35;,
+Dart, Elixir, Rust and Swift have bindings over the same library, each in its chapter of <<part-languages>>. That of R is
+installed from GitHub (`+remotes::install_github("macrofocus/molap", subdir = "bindings/r")+`): see <<r>>.
 --
 ====
 

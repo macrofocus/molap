@@ -12,15 +12,18 @@ Data frames of 'MOLAP' \url{https://www.molap.org}, the data frame library of Ma
 Useful links:
 \itemize{
   \item \url{https://www.molap.org}
+  \item \url{https://www.molap.org/documentation/r/}
+  \item \url{https://github.com/macrofocus/molap}
+  \item Report bugs at \url{https://github.com/macrofocus/molap/issues}
 }
 
 }
 \author{
-\strong{Maintainer}: Luc Girardin \email{info@macrofocus.com}
+\strong{Maintainer}: Luc Girardin \email{luc.girardin@macrofocus.com}
 
 Authors:
 \itemize{
-  \item Luc Girardin \email{info@macrofocus.com}
+  \item Luc Girardin \email{luc.girardin@macrofocus.com}
 }
 
 Other contributors:
