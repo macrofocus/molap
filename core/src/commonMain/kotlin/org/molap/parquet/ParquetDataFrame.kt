@@ -222,6 +222,7 @@ class ParquetDataFrame private constructor(
             v.kind, to - from, present,
             booleans = v.booleans?.copyOfRange(from, to), ints = v.ints?.copyOfRange(from, to), longs = v.longs?.copyOfRange(from, to),
             floats = v.floats?.copyOfRange(from, to), doubles = v.doubles?.copyOfRange(from, to), objects = v.objects?.copyOfRange(from, to),
+            codes = v.codes?.copyOfRange(from, to), dictionary = v.dictionary,
         )
     }
 
@@ -234,14 +235,15 @@ class ParquetDataFrame private constructor(
             ValueKind.LONG -> values.longs!![row]
             ValueKind.FLOAT -> values.floats!![row]
             ValueKind.BOOLEAN -> values.booleans!![row]
-            ValueKind.STRING, ValueKind.BINARY -> values.objects!![row]
+            ValueKind.STRING, ValueKind.BINARY -> values.objectAt(row)
         }.let { if (c.type.isIdentity || it == null) it else c.type.load(it) }
     }
 
     /**
      * The values of the [column] as a column of a column store, read first if needed from a synchronous source (null
      * from another until read, and for the lists): the numbers of the file held as they were decoded (no copy), the
-     * strings in a dictionary, the other types converted once. Kept until a value of the column is changed.
+     * strings in a dictionary (that of the file, when it has one), the other types converted once. Kept until a value of
+     * the column is changed.
      */
     override fun columnSlice(column: String): ColumnSlice? {
         val address = columnIndex.getAddress(column)
@@ -257,6 +259,8 @@ class ParquetDataFrame private constructor(
             c.objects == null && values != null && c.type.isIdentity && values.kind == ValueKind.INT -> IntColumn(values.ints!!, mask)
             c.objects == null && values != null && c.type.isIdentity && values.kind == ValueKind.LONG -> LongColumn(values.longs!!, mask)
             c.objects == null && values != null && c.type.isIdentity && values.kind == ValueKind.BOOLEAN -> BooleanColumn(values.booleans!!, mask)
+            c.objects == null && values?.codes != null && classes[address] == String::class -> DictionaryColumn(values.codes, values.dictionary!!, String::class)
+            c.objects == null && values?.isMostlyDistinct == true && classes[address] == String::class -> ObjectColumn<Any?>(values.objects!!, String::class)
             else -> {
                 val type = classes[address]
                 val builder = DataColumnBuilder(type, rows, lenient = true)
@@ -384,7 +388,10 @@ class ParquetDataFrame private constructor(
             val first = IntArray(needed.size)
             for (k in 1 until needed.size) first[k] = first[k - 1] + ranges[k - 1].size
             // The columns decoded in parallel (on the JVM), as are the pages of each
-            val decoded = parallelMap(needed.indices.toList()) { k -> file.decode(needed[k].parquet, chunks.subList(first[k], first[k] + ranges[k].size), rowGroups) }
+            val decoded = parallelMap(needed.indices.toList()) { k ->
+                // The strings as codes of the dictionary of the file, for columnSlice
+                file.decode(needed[k].parquet, chunks.subList(first[k], first[k] + ranges[k].size), rowGroups, coded = needed[k].type.isIdentity && !needed[k].type.isList)
+            }
             for ((k, c) in needed.withIndex()) {
                 val values = decoded[k]
                 if (c.isLoaded) continue

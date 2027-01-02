@@ -128,6 +128,53 @@ public class SqlAndDatesTest
         Assert.Equal([true, false], bools.GetBools("c"));
         using var text = df.FillNull("d", "z");
         Assert.Equal(["x", "y"], text.GetStrings("d"));
+        using var large = new DataFrameBuilder().Add("l", new long?[] { null, 1 }).Build();
+        using var exact = large.FillNull("l", 9007199254740993UL); // would be rounded as a double
+        Assert.Equal([9007199254740993L, 1L], exact.GetLongs("l"));
+        Assert.Throws<MolapException>(() => large.FillNull("l", ulong.MaxValue));
+        Assert.Throws<MolapException>(() => df.FillNull("a", 4294967298L)); // 2 in its low 32 bits
+    }
+
+    [Fact]
+    public void FillsNullsWithDates()
+    {
+        using var df = new DataFrameBuilder().Add("day", new DateOnly?[] { null }).Add("at", new DateTime?[] { null }).Build();
+        using var filled = df.FillNull("day", DateOnly.MinValue).FillNull("at", new DateTime(1969, 12, 31, 23, 59, 59, DateTimeKind.Utc));
+        Assert.Equal([DateOnly.MinValue], filled.GetDates("day"));
+        Assert.Equal([new DateTime(1969, 12, 31, 23, 59, 59)], filled.GetDateTimes("at"));
+        using var days = DataFrame.FromColumns(("day", new DateOnly?[] { DateOnly.MaxValue, null }));
+        Assert.Throws<MolapException>(() => days.FillNull("day", new DateTime(2026, 1, 1)));
+    }
+
+    [Theory]
+    [InlineData("+60000")] // whose ticks are those of the year 1544 in 64 bits
+    [InlineData("+10000")]
+    [InlineData("0000")]
+    public void DatesBeyondThoseOfDotNetAreRefused(string year)
+    {
+        using var df = DataFrame.FromCsvText($"at\n{year}-01-01T00:00:00\n").WithColumn("at", "TO_DATETIME(at)");
+        Assert.Throws<MolapException>(() => df.GetDateTimes("at"));
+        Assert.Contains("-01-01T00:00", df.GetStrings("at")[0]);
+    }
+
+    [Fact]
+    public void TheLimitsOfDotNetsDatesAreKept()
+    {
+        DateOnly[] days = [DateOnly.MinValue, DateOnly.MaxValue];
+        DateTime[] times = [DateTime.MinValue, DateTime.MaxValue.AddTicks(-9)]; // to the microsecond
+        using var df = new DataFrameBuilder().Add("day", days).Add("at", times).Build();
+        Assert.Equal(days, df.GetDates("day").Select(d => d!.Value));
+        Assert.Equal(times, df.GetDateTimes("at").Select(d => d!.Value));
+    }
+
+    [Fact]
+    public void TablesAreNamedOnOneLine()
+    {
+        using var df = DataFrame.FromCsvText("a\n1\n");
+        using var sql = new SqlContext();
+        Assert.Throws<ArgumentException>(() => sql.Register("a\nb", df)); // would be two in Tables
+        Assert.Throws<ArgumentNullException>(() => sql.Register(null!, df));
+        Assert.Throws<ArgumentNullException>(() => sql.Register("a", null!));
     }
 
     [Fact]

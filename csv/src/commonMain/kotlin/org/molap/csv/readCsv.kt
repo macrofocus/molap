@@ -21,6 +21,8 @@ import org.molap.dataframe.LongColumn
 import org.molap.dataframe.MutableColumnStoreDataFrame
 import org.molap.dataframe.NullMask
 import org.molap.dataframe.inBlocksOfRows
+import org.molap.dataframe.joinTexts
+import org.molap.dataframe.DistinctTexts
 import org.molap.dataframe.InternalMolapApi
 import org.molap.dataframe.mapInParallel
 import org.molap.dataframe.SimpleDataFrame
@@ -276,14 +278,36 @@ fun ColumnStoreDataFrame.Companion.readCsv(
     autoConverter: AutoConverter? = BasicAutoConverter(),
 ): ColumnStoreDataFrame<Int, String> = readColumns(text, delimiter, autoConverter, skipTypes = false)
 
+/**
+ * As [readCsv] of a string, only the [columns] of these names, in this order: the others are neither converted nor kept,
+ * which reads a wide file, or one with long texts, in a fraction of the time. The types are those of the whole text.
+ *
+ * @throws IllegalArgumentException if the text has no column of one of the names
+ */
+@JvmOverloads
+fun ColumnStoreDataFrame.Companion.readCsv(
+    text: String,
+    columns: Collection<String>,
+    delimiter: Char = ',',
+    autoConverter: AutoConverter? = BasicAutoConverter(),
+): ColumnStoreDataFrame<Int, String> = readColumns(charsOf(text), delimiter, autoConverter, skipTypes = false, columns)
+
+/** As [readCsv] of the characters of the text, only the [columns] of these names, in this order. */
+@JvmOverloads
+fun ColumnStoreDataFrame.Companion.readCsv(
+    text: CharArray,
+    columns: Collection<String>,
+    delimiter: Char = ',',
+    autoConverter: AutoConverter? = BasicAutoConverter(),
+): ColumnStoreDataFrame<Int, String> = readColumns(text, delimiter, autoConverter, skipTypes = false, columns)
+
 /** The column store of delimited text, the record after the names left out if [skipTypes] (the types of the columns). */
 private fun readColumns(text: String, delimiter: Char, autoConverter: AutoConverter?, skipTypes: Boolean): ColumnStoreDataFrame<Int, String> =
     // read from an array: String.get checks its encoding and bounds at every character
     readColumns(charsOf(text), delimiter, autoConverter, skipTypes)
 
-private fun readColumns(text: CharArray, delimiter: Char, autoConverter: AutoConverter?, skipTypes: Boolean): ColumnStoreDataFrame<Int, String> {
-    val fields = splitColumns(text, delimiter, skipTypes)
-    val header = fields.header
+/** The names of the columns of a [header], each once. */
+private fun namesOf(header: List<String?>): List<String> {
     val names = ArrayList<String>()
     val unique = HashSet<String>()
     for (i in header.indices) {
@@ -291,15 +315,26 @@ private fun readColumns(text: CharArray, delimiter: Char, autoConverter: AutoCon
         while (!unique.add(name)) name = "$name-0"
         names.add(name)
     }
+    return names
+}
+
+private fun readColumns(text: CharArray, delimiter: Char, autoConverter: AutoConverter?, skipTypes: Boolean, columns: Collection<String>? = null): ColumnStoreDataFrame<Int, String> {
+    val fields = splitColumns(text, delimiter, skipTypes) { header ->
+        val names = namesOf(header)
+        columns?.distinct()?.map { name ->
+            names.indexOf(name).also { require(it >= 0) { "No column '$name'; the columns are ${names.joinToString()}" } }
+        } ?: names.indices.toList()
+    }
+    val all = namesOf(fields.header)
+    val names = fields.selected.map { all[it] }
     // the columns converted in parallel on the JVM, unless by a converter that may not be shared between threads
     // (BasicAutoConverter makes its converters at each call)
     val indices = names.indices.toList()
     // the columns the type row says are text kept as text
-    val textual = { c: Int -> typeName(fields.types.getOrNull(c)).let { it == "String" || it == "StringBuffer" } }
+    val textual = { c: Int -> typeName(fields.types.getOrNull(fields.selected[c])).let { it == "String" || it == "StringBuffer" } }
     val convert = { c: Int -> convertColumn(fields.column(c), if (textual(c)) null else autoConverter) }
     val converted = if (autoConverter == null || autoConverter::class == BasicAutoConverter::class) indices.mapInParallel(convert) else indices.map(convert)
-    val columns = names.indices.map { c -> names[c] to converted[c] }
-    return ColumnStoreDataFrame(IntegerRangeUniqueIndex(0, fields.rowCount - 1), columns)
+    return ColumnStoreDataFrame(IntegerRangeUniqueIndex(0, fields.rowCount - 1), names.indices.map { c -> names[c] to converted[c] })
 }
 
 /** As [readCsv] of a string, from a [source] read to its end. */
@@ -321,16 +356,18 @@ private class FieldColumn(val text: CharArray, val column: Int, val parts: List<
     val size: Int get() = offsets[parts.size]
 }
 
-/** The fields of delimited text, column by column, in [parts] one after the other. */
+/** The fields of the [selected] columns of delimited text (their positions in the [header]), column by column, in [parts] one after the other. */
 private class SplitColumns(
     val text: CharArray,
     val header: List<String?>,
     /** The type row, when read ([readTypedText]); else empty. */
     val types: List<String?>,
+    val selected: List<Int>,
     private val parts: List<SplitRecords>,
     private val quoted: List<String>,
 ) {
     val rowCount: Int = parts.sumOf { it.rows }
+    /** The fields of the [c]-th selected column. */
     fun column(c: Int) = FieldColumn(text, c, parts, quoted)
 }
 
@@ -426,8 +463,8 @@ private class RecordReader(val text: CharArray, private val delimiter: Char, fro
     }
 }
 
-/** Splits [text] into the fields of each column, as [parseDelimited]; blank lines left out. */
-private fun splitColumns(text: CharArray, delimiter: Char, skipTypes: Boolean): SplitColumns {
+/** Splits [text] into the fields of each column that [select] gives of the header, as [parseDelimited]; blank lines left out. */
+private fun splitColumns(text: CharArray, delimiter: Char, skipTypes: Boolean, select: (header: List<String?>) -> List<Int>): SplitColumns {
     val reader = RecordReader(text, delimiter)
     var header: List<String?> = emptyList()
     while (reader.next()) {
@@ -436,7 +473,8 @@ private fun splitColumns(text: CharArray, delimiter: Char, skipTypes: Boolean): 
             break
         }
     }
-    val columnCount = header.size
+    val selected = select(header)
+    val positions = selected.toIntArray()
     var types: List<String?> = emptyList()
     if (skipTypes) {
         while (reader.next()) if (reader.hasField()) {
@@ -451,12 +489,12 @@ private fun splitColumns(text: CharArray, delimiter: Char, skipTypes: Boolean): 
     // each chunk looked for a quote, then split if it has none: all split unless one has a quote
     val split = if (chunks != null && chunks.size > 2) (0 until chunks.size - 1).toList().mapInParallel { k ->
         if (hasQuote(text, chunks[k], chunks[k + 1])) null
-        else splitRecords(RecordReader(text, delimiter, chunks[k], chunks[k + 1]), columnCount, chunks[k + 1] - chunks[k])
+        else splitRecords(RecordReader(text, delimiter, chunks[k], chunks[k + 1]), positions, chunks[k + 1] - chunks[k])
     } else null
     // the parts as they are, the columns read from them: not put end to end in arrays of the whole text
-    if (split != null && split.all { it != null }) return SplitColumns(text, header, types, split.map { it!! }.filter { it.rows > 0 }.ifEmpty { listOf(split[0]!!) }, reader.quoted)
-    val part = splitRecords(reader, columnCount, text.size)
-    return SplitColumns(text, header, types, part.parts(NUMBER_CHUNK), reader.quoted)
+    if (split != null && split.all { it != null }) return SplitColumns(text, header, types, selected, split.map { it!! }.filter { it.rows > 0 }.ifEmpty { listOf(split[0]!!) }, reader.quoted)
+    val part = splitRecords(reader, positions, text.size)
+    return SplitColumns(text, header, types, selected, part.parts(NUMBER_CHUNK), reader.quoted)
 }
 
 /**
@@ -494,8 +532,9 @@ private class SplitRecords(val starts: Array<IntArray>, val ends: Array<IntArray
     }
 }
 
-/** The fields of the records the [reader] reads (of about [length] characters), the records with no field left out. */
-private fun splitRecords(reader: RecordReader, columnCount: Int, length: Int): SplitRecords {
+/** The fields at the [positions] of the records the [reader] reads (of about [length] characters), the records with no field left out. */
+private fun splitRecords(reader: RecordReader, positions: IntArray, length: Int): SplitRecords {
+    val columnCount = positions.size
     var capacity = maxOf(16, length / maxOf(1, 6 * maxOf(1, columnCount)))
     var starts = Array(columnCount) { IntArray(capacity) }
     var ends = Array(columnCount) { IntArray(capacity) }
@@ -507,14 +546,16 @@ private fun splitRecords(reader: RecordReader, columnCount: Int, length: Int): S
             starts = Array(columnCount) { starts[it].copyOf(capacity) }
             ends = Array(columnCount) { ends[it].copyOf(capacity) }
         }
-        val present = minOf(columnCount, reader.fieldCount)
+        val present = reader.fieldCount
         val recordStarts = reader.starts
         val recordEnds = reader.ends
-        for (c in 0 until present) {
-            starts[c][rows] = recordStarts[c]
-            ends[c][rows] = recordEnds[c]
+        for (c in positions.indices) {
+            val position = positions[c]
+            if (position < present) {
+                starts[c][rows] = recordStarts[position]
+                ends[c][rows] = recordEnds[position]
+            } else starts[c][rows] = -1
         }
-        for (c in present until columnCount) starts[c][rows] = -1
         rows++
     }
     return SplitRecords(starts, ends, 0, rows)
@@ -717,6 +758,7 @@ private class NumberChunk(private val fields: FieldColumn, private val part: Spl
  * chunks of the rows, in parallel on the JVM, each with a dictionary of its own, then their codes made those of the
  * values of all.
  */
+@OptIn(InternalMolapApi::class)
 private fun codesOf(fields: FieldColumn): Pair<IntArray, List<String>> {
     val codes = IntArray(fields.size)
     val parts = fields.parts.indices.toList()
@@ -725,106 +767,67 @@ private fun codesOf(fields: FieldColumn): Pair<IntArray, List<String>> {
         val starts = part.starts[fields.column]
         val ends = part.ends[fields.column]
         val offset = fields.offsets[k]
-        val dictionary = RangeDictionary()
+        val dictionary = RangeDictionary(fields.text)
         inBlocks(0, part.rows, 512) { from, to ->
             for (r in from until to) {
                 val start = starts[part.first + r]
                 codes[offset + r] = when {
-                    start >= 0 -> dictionary.code(fields.text, start, ends[part.first + r])
+                    start >= 0 -> dictionary.code(start, ends[part.first + r])
                     start == -1 -> -1
-                    else -> fields.quoted[-2 - start].let { dictionary.code(it.toCharArray(), 0, it.length) }
+                    else -> dictionary.code(fields.quoted[-2 - start])
                 }
             }
         }
         dictionary
     }
-    if (dictionaries.size == 1) return codes to dictionaries[0].values()
-    // the first one gets the values of the others: its own keep their codes
-    val all = dictionaries[0]
-    val maps = dictionaries.mapIndexed { k, dictionary -> if (k == 0) null else all.codesOf(dictionary) }
-    parts.mapInParallel { k ->
-        val map = maps[k]
-        if (map != null) inBlocks(fields.offsets[k], fields.offsets[k + 1], 1024) { from, to -> for (r in from until to) { val c = codes[r]; if (c >= 0) codes[r] = map[c] } }
+    val joined = joinTexts(dictionaries)!!
+    if (dictionaries.size > 1) parts.mapInParallel { k ->
+        val map = joined.codes[k]
+        inBlocks(fields.offsets[k], fields.offsets[k + 1], 1024) { from, to -> for (r in from until to) { val c = codes[r]; if (c >= 0) codes[r] = map[c] } }
     }
-    return codes to all.values()
+    return codes to joined.texts
 }
 
 /**
- * The distinct strings of ranges of texts, coded in the order they first appear: hashed and compared in the texts, where
- * each is kept as the range it was first seen in. The strings are made once, by [values] of the dictionary of all parts.
+ * The distinct strings of ranges of a [text] and of quoted fields, coded in the order they first appear: hashed and
+ * compared in the texts, where each is kept as the range it was first seen in.
  */
-private class RangeDictionary {
-    var size = 0
-        private set
-    private var texts = arrayOfNulls<CharArray>(16)
+@OptIn(InternalMolapApi::class)
+private class RangeDictionary(private val text: CharArray) : DistinctTexts() {
+    // the array of each quoted value, whose range is all of it; null for a range of the text
+    private var others = arrayOfNulls<CharArray>(16)
     private var starts = IntArray(16)
-    private var lengths = IntArray(16)
-    private var hashes = IntArray(16)
-    // the code + 1 of the value in each slot, 0 if free
-    private var table = IntArray(64)
+    private var ends = IntArray(16)
 
-    fun code(text: CharArray, start: Int, end: Int): Int {
-        var h = 0
-        for (k in start until end) h = 31 * h + text[k].code
-        return code(text, start, end - start, h)
-    }
+    fun code(start: Int, end: Int): Int = code(text, start, end)
 
-    private fun code(text: CharArray, start: Int, length: Int, h: Int): Int {
-        val mask = table.size - 1
-        var slot = mix(h) and mask
-        while (true) {
-            val entry = table[slot]
-            if (entry == 0) return add(text, start, length, h, slot)
-            val code = entry - 1
-            if (hashes[code] == h && lengths[code] == length && matches(text, start, texts[code]!!, starts[code], length)) return code
-            slot = (slot + 1) and mask
-        }
-    }
+    fun code(value: String): Int = code(value.toCharArray(), 0, value.length)
 
-    private fun add(text: CharArray, start: Int, length: Int, h: Int, slot: Int): Int {
-        val code = size
-        if (code == hashes.size) {
-            texts = texts.copyOf(code * 2)
-            starts = starts.copyOf(code * 2)
-            lengths = lengths.copyOf(code * 2)
-            hashes = hashes.copyOf(code * 2)
-        }
-        texts[code] = text
-        starts[code] = start
-        lengths[code] = length
-        hashes[code] = h
-        table[slot] = code + 1
-        size = code + 1
-        if (size * 2 > table.size) {
-            table = IntArray(table.size * 2)
-            val mask = table.size - 1
-            for (c in 0 until size) {
-                var s = mix(hashes[c]) and mask
-                while (table[s] != 0) s = (s + 1) and mask
-                table[s] = c + 1
+    private fun code(text: CharArray, start: Int, end: Int): Int {
+        var hash = 0
+        for (k in start until end) hash = 31 * hash + text[k].code
+        return code(hash, { isSame(it, text, start, end) }) {
+            if (it == starts.size) {
+                others = others.copyOf(it * 2)
+                starts = starts.copyOf(it * 2)
+                ends = ends.copyOf(it * 2)
             }
+            if (text !== this.text) others[it] = text
+            starts[it] = start
+            ends[it] = end
         }
-        return code
     }
 
-    /** The codes here of the values of [other], those not here yet added. */
-    fun codesOf(other: RangeDictionary): IntArray =
-        IntArray(other.size) { code(other.texts[it]!!, other.starts[it], other.lengths[it], other.hashes[it]) }
-
-    fun values(): List<String> {
-        fun value(code: Int) = texts[code]!!.concatToString(starts[code], starts[code] + lengths[code])
-        // many (a column of names or keys) made in parallel
-        if (size < VALUES_CHUNK * 2) return List(size) { value(it) }
-        return (0 until size step VALUES_CHUNK).toList()
-            .mapInParallel { from -> List(minOf(VALUES_CHUNK, size - from)) { value(from + it) } }.flatten()
-    }
-
-    private fun matches(text: CharArray, start: Int, other: CharArray, at: Int, length: Int): Boolean {
-        for (k in 0 until length) if (text[start + k] != other[at + k]) return false
+    private fun isSame(code: Int, other: CharArray, start: Int, end: Int): Boolean {
+        val own = others[code] ?: text
+        val at = starts[code]
+        if (ends[code] - at != end - start) return false
+        for (k in 0 until end - start) if (own[at + k] != other[start + k]) return false
         return true
     }
 
-    private fun mix(h: Int): Int = (h * -0x61c88647).let { it xor (it ushr 16) }
-}
+    override fun isSame(code: Int, other: DistinctTexts, otherCode: Int): Boolean =
+        (other as RangeDictionary).let { isSame(code, it.others[otherCode] ?: it.text, it.starts[otherCode], it.ends[otherCode]) }
 
-private const val VALUES_CHUNK = 8192
+    override fun text(code: Int): String = (others[code] ?: text).concatToString(starts[code], ends[code])
+}

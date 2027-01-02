@@ -7,9 +7,10 @@ The current version is {molap-version}. Pick the route by the language of the ap
 - Kotlin (JVM, JS, Wasm or native): `implementation("org.molap:molap:{molap-version}")`, from the repository `maven("https://maven.macrofocus.com/releases")`. Add `org.molap:molap-csv` to read CSV. The operations are extension functions: `import org.molap.dataframe.*`.
 - Java and Scala: the same jars. With Maven name the JVM artifacts, `molap-jvm` and `molap-csv-jvm`. The extension functions are static methods of classes named after their files: `GroupByKt.groupBy(sales, "region")`.
 - JavaScript and TypeScript: `npm install @macrofocus/molap`, an ES module with its type declarations.
+- Python: `pip install molap` (3.11 or later). C#: `dotnet add package Molap` (.NET 10 or later). Both carry the C library for macOS on Apple silicon, Linux (x86_64, aarch64) and Windows (x86_64).
 - R: `remotes::install_github("macrofocus/molap", subdir = "bindings/r")`, which needs a C compiler. Not `install.packages("molap")`: it is not on CRAN.
 - Rust: `cargo add molap` (crates.io).
-- Python, C#, Dart, Elixir and Swift: the bindings are written and documented, but not published. Do not write `pip install molap` or its like: no registry has these packages yet.
+- Dart, Elixir and Swift: the bindings are written and documented, but not published. Do not write `dart pub add molap` or its like: no registry has these packages yet.
 
 MOLAP is on the Maven repository of Macrofocus, https://maven.macrofocus.com/releases (group `org.molap`), which the build must name, as Maven Central has 2027.0.0 only. It is open source under the Apache License 2.0: https://github.com/macrofocus/molap. It is not Kotlin DataFrame (`org.jetbrains.kotlinx.dataframe`): functions of the same name can take other arguments, so follow the examples of these files.
 
@@ -48,10 +49,11 @@ MOLAP is on the Maven repository of Macrofocus, https://maven.macrofocus.com/rel
 - [Java](https://www.molap.org/documentation/java/): how the extension functions are called, and the class of each one
 - [Scala](https://www.molap.org/documentation/scala/)
 - [JavaScript](https://www.molap.org/documentation/javascript/) and [TypeScript](https://www.molap.org/documentation/typescript/): the npm package
-- [Python](https://www.molap.org/documentation/python/): not on PyPI yet
+- [Python](https://www.molap.org/documentation/python/): the package `molap` of PyPI
+- [C#](https://www.molap.org/documentation/csharp/): the package `Molap` of NuGet
 - [R](https://www.molap.org/documentation/r/): installed from GitHub
 - [Rust](https://www.molap.org/documentation/rust/): on crates.io
-- [C#](https://www.molap.org/documentation/csharp/), [Dart](https://www.molap.org/documentation/dart/), [Elixir](https://www.molap.org/documentation/elixir/) and [Swift](https://www.molap.org/documentation/swift/): not on their registries yet
+- [Dart](https://www.molap.org/documentation/dart/), [Elixir](https://www.molap.org/documentation/elixir/) and [Swift](https://www.molap.org/documentation/swift/): not on their registries yet
 
 ## API reference
 

@@ -134,7 +134,9 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
                 is LocalDate -> v.atStartOfDayIn(TimeZone.UTC)
                 else -> throw IllegalArgumentException("Column '$column' holds ${columnType(column)}, not date-times")
             }
-            instant.epochSeconds * 1_000_000 + instant.nanosecondsOfSecond / 1_000
+            val seconds = instant.epochSeconds
+            require(seconds in -MICROS_SECONDS until MICROS_SECONDS) { "Column '$column': ${values[i]} is too far from 1970 for microseconds of 64 bits" }
+            seconds * 1_000_000 + instant.nanosecondsOfSecond / 1_000
         }
     }
 
@@ -144,10 +146,68 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
         return BooleanArray(rowCount) { values[it] == true }
     }
 
+    // for the C library, whose callers see no other trace of a value of another type than the number made of it
+
+    /** As [doubles], an error for a value that is not a number. */
+    internal fun exactDoubles(column: String): DoubleArray {
+        if (dataFrame.getColumnClass(check(column)) in numberClasses) return doubles(column)
+        val values = dataFrame.readValues(column)
+        return DoubleArray(rowCount) { i ->
+            when (val v = values[i]) {
+                null -> Double.NaN
+                is Number -> v.toDouble()
+                else -> notA(column, v, "a number")
+            }
+        }
+    }
+
+    /** As [ints], an error for a value that is not a whole number of 32 bits. */
+    internal fun exactInts(column: String): IntArray {
+        val values = dataFrame.readValues(check(column))
+        return IntArray(rowCount) { i ->
+            when (val v = values[i]) {
+                null -> 0
+                is Int -> v
+                else -> whole(v)?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt() ?: notA(column, v, "a whole number of 32 bits")
+            }
+        }
+    }
+
+    /** As [longs], an error for a value that is not a whole number of 64 bits. */
+    internal fun exactLongs(column: String): LongArray {
+        val values = dataFrame.readValues(check(column))
+        return LongArray(rowCount) { i ->
+            when (val v = values[i]) {
+                null -> 0L
+                is Long -> v
+                is Int -> v.toLong()
+                else -> whole(v) ?: notA(column, v, "a whole number of 64 bits")
+            }
+        }
+    }
+
+    /** As [booleans], an error for a value that is not a boolean. */
+    internal fun exactBooleans(column: String): BooleanArray {
+        val values = dataFrame.readValues(check(column))
+        return BooleanArray(rowCount) { i ->
+            when (val v = values[i]) {
+                null -> false
+                is Boolean -> v
+                else -> notA(column, v, "a boolean")
+            }
+        }
+    }
+
+    private fun notA(column: String, value: Any, wanted: String): Nothing =
+        throw IllegalArgumentException("Column '$column' holds ${columnType(column)}: ${textOf(value)} is not $wanted")
+
+    /** The [value] as text, bytes in hexadecimal as [toCsv] and [toJson] write them. */
+    private fun textOf(value: Any): String = if (value is ByteArray) value.toHexString() else value.toString()
+
     /** The values of the [column] as text, null where null. */
     fun strings(column: String): Array<String?> {
         val values = dataFrame.readValues(check(column))
-        return Array(rowCount) { values[it]?.toString() }
+        return Array(rowCount) { values[it]?.let { v -> textOf(v) } }
     }
 
     /** Where the values of the [column] are null. */
@@ -162,11 +222,13 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
     // ---- rows ------------------------------------------------------------------------------------------------------
 
     /** The first [n] rows. */
-    fun head(n: Int = 5): Frame = Frame(dataFrame.take(n))
+    fun head(n: Int = 5): Frame = Frame(dataFrame.take(notNegative(n)))
     /** The last [n] rows. */
-    fun tail(n: Int = 5): Frame = Frame(dataFrame.takeLast(n))
+    fun tail(n: Int = 5): Frame = Frame(dataFrame.takeLast(notNegative(n)))
     /** The rows from [offset], from 0, [length] of them. */
-    fun slice(offset: Int, length: Int): Frame = Frame(dataFrame.drop(offset).take(length))
+    fun slice(offset: Int, length: Int): Frame = Frame(dataFrame.drop(notNegative(offset)).take(notNegative(length)))
+
+    private fun notNegative(n: Int): Int = n.also { require(it >= 0) { "A negative number of rows: $it" } }
 
     /** The rows for which the [expression] is true (`price > 100 AND city = 'Zurich'`). */
     fun filter(expression: String): Frame = Frame(dataFrame.filter(expression))
@@ -201,7 +263,8 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
 
     /**
      * The nulls of the [column] replaced by the [value]; a number of the class of the column (2 in a column of i32,
-     * 2.0 in one of f64), and only a whole number in a column of integers.
+     * 2.0 in one of f64), and only a whole number in a column of integers. A column without any value takes the class of
+     * a [value] of another kind.
      */
     fun fillNull(column: String, value: Any?): Frame {
         val type = dataFrame.getColumnClass(check(column))
@@ -209,6 +272,12 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
             value == null || type == Any::class -> value
             value is Number && type in numberClasses -> numberOf(value, type, column)
             type.isInstance(value) -> value
+            // a list of nulls has the class that its language gives it, not one that its user chose
+            dataFrame.readValues(column).all { it == null } -> {
+                val names = columnNames()
+                val others = dataFrame.remove(column)
+                return Frame(others.add(column, value::class) { _ -> value }.select(*names))
+            }
             // a boolean in a column of numbers, a number in one of text...: a value of another kind refused
             else -> throw IllegalArgumentException("Column '$column' holds ${columnTypeName(type)}: cannot fill it with ${value::class.simpleName} $value")
         }
@@ -218,22 +287,31 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
     private val numberClasses = setOf(Double::class, Float::class, Long::class, Int::class, Short::class, Byte::class)
 
     private fun numberOf(value: Number, type: KClass<*>, column: String): Number {
-        fun whole(): Long {
-            val d = value.toDouble()
-            require(value !is Double && value !is Float || d == kotlin.math.floor(d) && !d.isInfinite()) {
-                "Column '$column' holds ${columnTypeName(type)}: $value is not a whole number"
-            }
-            return value.toLong()
+        fun whole(bits: Int): Long {
+            val most = Long.MAX_VALUE shr (64 - bits)
+            return whole(value)?.takeIf { it in -most - 1..most } ?: notA(column, value, "a whole number of $bits bits")
         }
         return when (type) {
             Double::class -> value.toDouble()
-            Float::class -> value.toFloat()
-            Long::class -> whole()
-            Int::class -> whole().toInt()
-            Short::class -> whole().toShort()
-            Byte::class -> whole().toByte()
+            Float::class -> {
+                val size = kotlin.math.abs(value.toDouble())
+                if (size > Float.MAX_VALUE && size.isFinite()) notA(column, value, "a number of 32 bits")
+                value.toFloat()
+            }
+            Long::class -> whole(64)
+            Int::class -> whole(32).toInt()
+            Short::class -> whole(16).toShort()
+            Byte::class -> whole(8).toByte()
             else -> value
         }
+    }
+
+    /** The [value] as a whole number, null if it is not one, or beyond 64 bits. */
+    private fun whole(value: Any): Long? = when (value) {
+        is Long -> value
+        // all by their value: 2.5 is an Int too in JavaScript. 2^63 is the first double that is no Long
+        is Number -> value.toDouble().takeIf { it == kotlin.math.floor(it) && it >= -TWO_63 && it < TWO_63 }?.toLong()
+        else -> null
     }
 
     // ---- columns ---------------------------------------------------------------------------------------------------
@@ -395,6 +473,9 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
 
     companion object {
         private const val TEMPORARY = "\u0000computed"
+        private const val TWO_63 = 9223372036854775808.0
+        /** The seconds whose microseconds fit 64 bits, before and after 1970. */
+        private const val MICROS_SECONDS = Long.MAX_VALUE / 1_000_000
 
         /** A frame of comma-separated (or [delimiter]-separated) text, its first line the names of the columns. */
         fun readCsv(text: String, delimiter: Char = ','): Frame = Frame(ColumnStoreDataFrame.readCsv(text, delimiter))
@@ -411,8 +492,9 @@ class Frame internal constructor(frame: DataFrame<*, String, *>) {
             return Frame(columnStoreOf(*names.indices.map { i -> names[i] to columnOf(values[i]) }.toTypedArray()))
         }
 
-        /** A column of the [values]: an array of doubles, ints, longs, booleans, or of any values (their class inferred). */
+        /** A column of the [values]: an array of doubles, ints, longs, booleans, or of any values (their class inferred); a column as it is. */
         fun columnOf(values: Any): DataColumn<*> = when (values) {
+            is DataColumn<*> -> values
             is DoubleArray -> org.molap.dataframe.DoubleColumn(values)
             is IntArray -> org.molap.dataframe.IntColumn(values)
             is LongArray -> org.molap.dataframe.LongColumn(values)

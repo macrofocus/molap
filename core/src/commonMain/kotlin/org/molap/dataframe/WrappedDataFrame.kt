@@ -33,7 +33,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     private val columns: MutableMap<C, Column<R, C, V>> = LinkedHashMap()
     private val columnListener: ColumnListener<R, C, V> = object : ColumnListener<R, C, V> {
         override fun columnChanged(event: ColumnEvent<R, C, V>) {
-            computed.clear()
+            dropComputed()
             notifyDataFrameChanged(DataFrameEvent(event.affectedRows, withDependents(setOf(event.affectedColumn)), false))
         }
     }
@@ -46,6 +46,15 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     /** The calculated columns computed for all rows at once ([ComputedColumn]), until anything changes. */
     private val computed = HashMap<C, DataColumn<*>>()
 
+    /** How many times the columns or their values changed. */
+    internal var changes = 0
+        private set
+
+    private fun dropComputed() {
+        computed.clear()
+        changes++
+    }
+
     /** The calculated columns being computed, so that one referring to itself is not computed for ever. */
     private val computing = HashSet<C>()
 
@@ -53,7 +62,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     // that the init above registers the listener of ReMappedDataFrame, which its constructor cannot).
     private val sourceListener = object : DataFrameListener<R, C> {
         override fun dataFrameChanged(event: DataFrameEvent<R, C>) {
-            computed.clear()
+            dropComputed()
         }
     }
 
@@ -126,7 +135,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
      */
     override fun originalDataFrameChanged(event: DataFrameEvent<R, C>) {
         // The columns computed at once are dropped on any change
-        computed.clear()
+        dropComputed()
         val affected = event.affectedColumns
         if (event.isStructureChanged || affected == null) return super.originalDataFrameChanged(event)
         val sources = affected.toSet()
@@ -171,7 +180,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     }
 
     fun addOriginalColumns() {
-        computed.clear()
+        dropComputed()
         for (column in dataFrame.columns()) {
 //            assert(originalDataFrame.getColumnIndex().contains(column)) { "Column $column doesn't exists" }
 //            assert(!columns.containsKey(column)) { "Column $column already exists" }
@@ -183,7 +192,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     }
 
     fun addOriginalColumn(vararg columns: C) {
-        computed.clear()
+        dropComputed()
         for (column in columns) {
 //            assert(originalDataFrame.getColumnIndex().contains(column)) { "Column $column doesn't exists" }
 //            assert(!this.columns.containsKey(column)) { "Column $column already exists" }
@@ -195,7 +204,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     }
 
     fun addRenamedColumn(column: C, name: C, checkExists: Boolean = true) {
-        computed.clear()
+        dropComputed()
 //        assert(!checkExists || originalDataFrame.getColumnIndex().contains(column)) { "Column $column doesn't exists" }
 //        assert(!columns.containsKey(column)) { "Column $column already exists" }
         keys.add(name)
@@ -205,7 +214,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     }
 
     fun addDerivedColumn(vararg columns: Column<R, C, V>) {
-        computed.clear()
+        dropComputed()
         for (column in columns) {
             keys.add(column.key)
             this.columns[column.key] = column
@@ -216,7 +225,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     }
 
     fun removeDerivedColumn(vararg columns: Column<R, C, V>) {
-        computed.clear()
+        dropComputed()
         for (column in columns) {
             keys.remove(column.key)
             this.columns.remove(column.key)
@@ -229,7 +238,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     override var originalDataFrame: DataFrame<R, C, V>
         get() = dataFrame
         set(originalDataFrame) {
-            computed.clear()
+            dropComputed()
             dataFrame.removeDataFrameListener(sourceListener)
             dataFrame = originalDataFrame
             dataFrame.addWeakDataFrameListener(sourceListener)
@@ -240,7 +249,7 @@ class WrappedDataFrame<R, C, V>(dataFrame: DataFrame<R, C, V>) : ReMappedDataFra
     }
 
     fun modifyColumn(oldColumn: C, column: Column<R, C, V>) {
-        computed.clear()
+        dropComputed()
         columns[oldColumn]!!.removeColumnListener(columnListener)
         keys[keys.indexOf(oldColumn)] = column.key
 

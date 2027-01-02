@@ -6,7 +6,8 @@ namespace Molap;
 /// <summary>
 /// Frames registered under names, queried together in SQL: SELECT with joins, WHERE, GROUP BY, HAVING, ORDER BY,
 /// LIMIT/OFFSET, UNION/EXCEPT/INTERSECT, subqueries in FROM and WITH. The context keeps the frames registered (a frame
-/// may be disposed once registered); dispose the context to release them, or the finalizer does.
+/// may be disposed once registered); dispose the context to release them, or the finalizer does. Several threads may
+/// execute queries at once, but not while another registers or unregisters a frame.
 /// <code>
 /// using var sql = new SqlContext().Register("sales", sales).Register("cantons", cantons);
 /// using var revenue = sql.Execute("SELECT c.canton, SUM(s.units * s.price) AS revenue FROM sales s JOIN cantons c ON s.city = c.city GROUP BY c.canton");
@@ -31,6 +32,9 @@ public sealed class SqlContext : IDisposable
     /// <summary>The frame registered as the table name (replacing a frame of that name); this context, to chain calls.</summary>
     public SqlContext Register(string name, DataFrame frame)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(frame);
+        if (name.Contains('\n')) throw new ArgumentException("The name of a table has no line break", nameof(name));
         Native.Check(Native.molap_context_register(_handle, name, frame.Handle));
         return this;
     }
@@ -54,7 +58,7 @@ public sealed class SqlContext : IDisposable
     }
 
     /// <summary>The result of the query; a <see cref="MolapException"/> says why and where a query is invalid.</summary>
-    public DataFrame Execute(string query) => new(Native.molap_context_execute(_handle, query));
+    public DataFrame Execute(string query) => DataFrame.Holding(Native.molap_context_execute(_handle, query));
 
     /// <summary>Releases the context and its references to the frames registered.</summary>
     public void Dispose() => _handle.Dispose();

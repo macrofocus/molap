@@ -9,6 +9,10 @@ import org.molap.compression.Gzip
 import org.molap.compression.Lz4
 import org.molap.compression.Snappy
 import org.molap.compression.Zstd
+import org.molap.dataframe.DistinctTexts
+import org.molap.dataframe.InternalMolapApi
+import org.molap.dataframe.inBlocks
+import org.molap.dataframe.joinTexts
 import org.molap.io.LittleEndian
 import org.molap.io.RandomAccessSource
 
@@ -100,6 +104,17 @@ class ColumnValues(
 ) {
     /** Whether the value at the [index] is there, not null. */
     fun isPresent(index: Int): Boolean = present == null || present[index]
+
+    /** Whether more than half of the strings are known to be distinct: no dictionary is worth it. */
+    internal var isMostlyDistinct = false
+
+    /** The string or byte array at the [index], of the [objects] or of the [dictionary]. */
+    internal fun objectAt(index: Int): Any? {
+        val objects = objects
+        if (objects != null) return objects[index]
+        val code = codes!![index]
+        return if (code < 0) null else dictionary!![code]
+    }
 }
 
 /**
@@ -154,10 +169,17 @@ class ParquetFile private constructor(val source: RandomAccessSource, val metada
     }
 
     /** The values of [column] in the row groups [groups] (all by default) from its [chunks], read already. */
-    fun decode(column: ParquetColumn, chunks: List<ByteArray>, groups: List<Int>? = null): ColumnValues {
+    fun decode(column: ParquetColumn, chunks: List<ByteArray>, groups: List<Int>? = null): ColumnValues = decode(column, chunks, groups, coded = false)
+
+    /**
+     * As [decode]; if [coded], the strings of a column whose pages are PLAIN or refer to dictionaries given as
+     * [ColumnValues.codes] in one [ColumnValues.dictionary] rather than as [ColumnValues.objects], unless more than half
+     * of them are distinct: the values of the dictionary are then those of the rows, in the order they first appear.
+     */
+    internal fun decode(column: ParquetColumn, chunks: List<ByteArray>, groups: List<Int>?, coded: Boolean): ColumnValues {
         val rows = rowCount(groups)
         require(rows <= Int.MAX_VALUE) { "Too many rows: $rows" }
-        val builder = ColumnBuilder(column, rows.toInt())
+        val builder = ColumnBuilder(column, rows.toInt(), coded)
         val selected = groups ?: metadata.rowGroups.indices.toList()
         for ((k, g) in selected.withIndex()) {
             val group = metadata.rowGroups[g]
@@ -352,7 +374,12 @@ internal fun decompress(codec: Int, bytes: ByteArray, offset: Int, length: Int, 
 }
 
 /** Accumulates the values of the pages of a column, row group after row group. */
-private class ColumnBuilder(private val column: ParquetColumn, private val rowCount: Int) {
+private class ColumnBuilder(
+    private val column: ParquetColumn,
+    private val rowCount: Int,
+    /** Whether the strings may be given as codes in a dictionary. */
+    private val coded: Boolean = false,
+) {
     private val kind = column.kind
     private val maxDefinition = column.maxDefinition
     private val maxRepetition = column.maxRepetition
@@ -371,10 +398,21 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
     private var longs: LongArray? = if (kind == ValueKind.LONG) LongArray(capacity) else null
     private var floats: FloatArray? = if (kind == ValueKind.FLOAT) FloatArray(capacity) else null
     private var doubles: DoubleArray? = if (kind == ValueKind.DOUBLE) DoubleArray(capacity) else null
-    private var objects: Array<Any?>? = if (kind == ValueKind.STRING || kind == ValueKind.BINARY) arrayOfNulls(capacity) else null
+    private var objects: Array<Any?>? = if (kind == ValueKind.BINARY || (kind == ValueKind.STRING && !coded)) arrayOfNulls(capacity) else null
 
-    /** The values of the dictionary page of the current chunk. */
-    private var dictionary: PageValues? = null
+    /** The codes of the strings, instead of [objects]: in the dictionary of their chunk or page, then in that of all. */
+    private var codes: IntArray? = null
+
+    private var mostlyDistinct = false
+
+    /** The dictionary page of the current chunk. */
+    private var dictionary: Dictionary? = null
+
+    /** A dictionary page, decompressed and decoded when first used: those of the chunks in parallel in [build]. */
+    private class Dictionary(val column: ParquetColumn, val size: Int, decompress: () -> ByteArray) {
+        val page: ByteArray by lazy(decompress)
+        val values: PageValues by lazy { PageValues.plain(column, page, 0, page.size, size) }
+    }
 
     /**
      * For a column of single values, its data pages, at their rows, decoded in [build] in parallel (on the JVM): each
@@ -387,10 +425,23 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
         const val SLICE = 1 shl 16
     }
 
-    private class Page(val bytes: ByteArray, val header: PageHeader, val start: Int, val codec: Int, val dictionary: PageValues?, val at: Int)
+    private class Page(val bytes: ByteArray, val header: PageHeader, val start: Int, val codec: Int, val dictionary: Dictionary?, val at: Int) {
+        val encoding: Int? get() = header.dataPageHeader?.encoding ?: header.dataPageHeaderV2?.encoding
+
+        /** Whether its values are indices in its dictionary. */
+        val isCoded: Boolean get() = encoding.let { it == Encoding.RLE_DICTIONARY || it == Encoding.PLAIN_DICTIONARY }
+
+        /** The distinct strings of a PLAIN page whose strings are coded. */
+        var texts: PageTexts? = null
+    }
 
     fun build(): ColumnValues {
+        if (kind == ValueKind.STRING && objects == null) {
+            if (pages.isNotEmpty() && pages.all { it.isCoded || it.encoding == Encoding.PLAIN }) codes = IntArray(rowCount) else objects = arrayOfNulls(capacity)
+        }
+        var strings: List<Any?>? = null
         if (pages.isNotEmpty()) {
+            if (codes == null) parallelMap(pages.mapNotNull { it.dictionary }.distinct()) { it.values }
             // The definition levels of the pages with nulls, the others with a value at every row
             val levels = parallelMap(pages) { decode(it) }
             if (levels.any { it != null }) {
@@ -404,9 +455,142 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
             } else {
                 present?.fill(true, pages.first().at, size)
             }
+            if (codes != null) strings = joinDictionaries()
             pages.clear()
         }
-        return ColumnValues(kind, rowCount, present, booleans, ints, longs, floats, doubles, objects, offsets, elementPresent)
+        return ColumnValues(kind, rowCount, present, booleans, ints, longs, floats, doubles, objects, offsets, elementPresent, codes, strings).also { it.isMostlyDistinct = mostlyDistinct }
+    }
+
+    /**
+     * Makes the [codes] in the dictionaries of the chunks and pages those in a dictionary of all, given: of the strings of
+     * the rows only, in the order they first appear, as a [org.molap.dataframe.DataColumnBuilder] has them. Null if more
+     * than half are distinct: the strings are then placed in [objects].
+     */
+    @OptIn(InternalMolapApi::class)
+    private fun joinDictionaries(): List<String>? {
+        val codes = codes!!
+        codes.fill(-1, size, rowCount)
+        fun end(k: Int) = if (k + 1 < pages.size) pages[k + 1].at else size
+        // The pages with the same dictionary together, those without one each on its own
+        val parts = ArrayList<IntRange>()
+        for (k in pages.indices) {
+            val last = parts.lastOrNull()
+            if (last != null && pages[k].isCoded && pages[last.first].isCoded && pages[last.first].dictionary === pages[k].dictionary) parts[parts.lastIndex] = last.first..k
+            else parts.add(k..k)
+        }
+        // For each, its distinct strings, and the codes in them of those of its dictionary
+        val maps = arrayOfNulls<IntArray>(parts.size)
+        val texts = parallelMap(parts.indices.toList()) { k ->
+            val first = pages[parts[k].first]
+            first.texts ?: dictionaryOf(first).let { dictionary ->
+                PageTexts(dictionary.page).also { maps[k] = codesIn(it, dictionary, codes, first.at, end(parts[k].last)) }
+            }
+        }
+        val joined = joinTexts(texts, rowCount / 2 + 1)
+        val objects = if (joined == null) arrayOfNulls<Any?>(capacity) else null
+        // A string not in UTF-8 may read as another one: its rows given the code of the first
+        var strings = joined?.texts
+        var same: IntArray? = null
+        if (strings != null && strings.any { '\uFFFD' in it }) {
+            val first = LinkedHashMap<String, Int>()
+            same = IntArray(strings.size) { first.getOrPut(strings!![it]) { first.size } }
+            strings = first.keys.toList()
+        }
+        parallelMap(parts.indices.toList()) { k ->
+            val map = maps[k]
+            if (objects != null) {
+                val values = Array(texts[k].size) { texts[k].text(it) }
+                inBlocks(pages[parts[k].first].at, end(parts[k].last)) { a, b ->
+                    for (r in a until b) { val c = codes[r]; if (c >= 0) objects[r] = values[if (map != null) map[c] else c] }
+                }
+            } else {
+                val own = joined!!.codes[k]
+                if (same != null) for (i in own.indices) own[i] = same[own[i]]
+                val to = if (map == null) own else IntArray(map.size) { if (map[it] < 0) -1 else own[map[it]] }
+                inBlocks(pages[parts[k].first].at, end(parts[k].last)) { a, b -> for (r in a until b) { val c = codes[r]; if (c >= 0) codes[r] = to[c] } }
+            }
+        }
+        if (joined != null) return strings
+        this.objects = objects
+        this.codes = null
+        mostlyDistinct = true
+        return null
+    }
+
+    /** The codes in [texts] of the strings of a [dictionary] that the [codes] of the rows [from, to) use, added in their order; -1 for the others. */
+    private fun codesIn(texts: PageTexts, dictionary: Dictionary, codes: IntArray, from: Int, to: Int): IntArray {
+        val page = dictionary.page
+        val starts = IntArray(dictionary.size + 1)
+        for (i in 0 until dictionary.size) starts[i + 1] = PageTexts.next(page, starts[i], page.size)
+        val map = IntArray(dictionary.size) { -1 }
+        var remaining = map.size
+        var r = from
+        while (r < to && remaining > 0) {
+            val c = codes[r++]
+            if (c >= 0 && map[c] < 0) {
+                map[c] = texts.code(starts[c] + 4, starts[c + 1])
+                remaining--
+            }
+        }
+        return map
+    }
+
+    /**
+     * The distinct strings of a [page], as the bytes they first appear as in it.
+     *
+     * @author Luc Girardin
+     */
+    @OptIn(InternalMolapApi::class)
+    private class PageTexts(private val page: ByteArray) : DistinctTexts() {
+        private var starts = IntArray(16)
+        private var ends = IntArray(16)
+
+        /** The code of the string at page[start, end). */
+        fun code(start: Int, end: Int): Int {
+            var hash = 0
+            for (i in start until end) hash = 31 * hash + page[i]
+            return code(hash, { isSame(it, page, start, end) }) {
+                if (it == starts.size) {
+                    starts = starts.copyOf(it * 2)
+                    ends = ends.copyOf(it * 2)
+                }
+                starts[it] = start
+                ends[it] = end
+            }
+        }
+
+        private fun isSame(code: Int, other: ByteArray, start: Int, end: Int): Boolean {
+            val own = starts[code]
+            if (ends[code] - own != end - start) return false
+            for (i in 0 until end - start) if (page[own + i] != other[start + i]) return false
+            return true
+        }
+
+        override fun isSame(code: Int, other: DistinctTexts, otherCode: Int): Boolean =
+            (other as PageTexts).let { isSame(code, it.page, it.starts[otherCode], it.ends[otherCode]) }
+
+        override fun text(code: Int): String = page.decodeToString(starts[code], ends[code])
+
+        companion object {
+            /** Where the PLAIN encoded string at [position] of [page] ends, before [end]. */
+            fun next(page: ByteArray, position: Int, end: Int): Int {
+                require(position + 4 <= end) { "Truncated BYTE_ARRAY values" }
+                val length = LittleEndian.int(page, position)
+                require(length >= 0 && length <= end - position - 4) { "Truncated BYTE_ARRAY values" }
+                return position + 4 + length
+            }
+        }
+    }
+
+    private fun dictionaryOf(page: Page): Dictionary =
+        page.dictionary ?: throw IllegalArgumentException("Dictionary encoded page without a dictionary in ${column.name}")
+
+    /** Decodes [count] indices in a dictionary of [size] values into the [codes] from [at]. */
+    private fun decodeCodes(page: ByteArray, position: Int, end: Int, bitWidth: Int, count: Int, size: Int, codes: IntArray, at: Int) {
+        Hybrid.decode(page, position, end, bitWidth, count, codes, at)
+        var outside = false
+        for (r in at until at + count) if (codes[r] < 0 || codes[r] >= size) outside = true
+        require(!outside) { "Dictionary index out of 0..$size in ${column.name}" }
     }
 
     /** Decompresses and decodes [page] into its rows; its definition levels if it has rows without a value. */
@@ -447,7 +631,28 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
             for (d in definition) if (d == maxDefinition) nonNull++
         }
         if (nonNull == count && decodeInto(encoding, data, p, data.size, count, page.dictionary, page.at)) return null
-        val values = pageValues(nonNull, encoding, data, p, data.size, page.dictionary)
+        val codes = codes
+        if (codes != null && encoding == Encoding.PLAIN) {
+            val texts = PageTexts(data)
+            val levels = definition
+            inBlocks(0, count) { a, b ->
+                for (i in a until b) codes[page.at + i] = if (levels != null && levels[i] != maxDefinition) -1 else {
+                    val next = PageTexts.next(data, p, data.size)
+                    texts.code(p + 4, next).also { p = next }
+                }
+            }
+            page.texts = texts
+            return if (nonNull == count) null else definition
+        }
+        if (codes != null) {
+            val indices = IntArray(nonNull)
+            if (nonNull > 0) decodeCodes(data, p + 1, data.size, data[p].toInt() and 0xff, nonNull, dictionaryOf(page).size, indices, 0)
+            val levels = definition!!
+            var v = 0
+            for (i in 0 until count) codes[page.at + i] = if (levels[i] == maxDefinition) indices[v++] else -1
+            return levels
+        }
+        val values = pageValues(nonNull, encoding, data, p, data.size, page.dictionary?.values)
         if (nonNull == count) {
             values.copyTo(this, 0, page.at, count)
             return null
@@ -473,7 +678,7 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
      * Decodes the [count] values of a page without nulls straight into the rows from [at], when they are numbers PLAIN
      * encoded or the indices of a dictionary; whether it did.
      */
-    private fun decodeInto(encoding: Int, page: ByteArray, position: Int, end: Int, count: Int, dictionary: PageValues?, at: Int): Boolean {
+    private fun decodeInto(encoding: Int, page: ByteArray, position: Int, end: Int, count: Int, dictionary: Dictionary?, at: Int): Boolean {
         when (encoding) {
             Encoding.PLAIN -> when (column.physicalType) {
                 PhysicalType.INT32 -> Plain.ints(page, position, count, ints ?: return false, at)
@@ -486,14 +691,18 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
                 val d = dictionary ?: throw IllegalArgumentException("Dictionary encoded page without a dictionary in ${column.name}")
                 if (count == 0) return true
                 val bitWidth = page[position].toInt() and 0xff
-                val indices = IntArray(count)
+                val codes = codes
+                val indices = if (codes != null) codes else IntArray(count)
                 // A large page in slices decoded in parallel (on the JVM), each from the start of one of its runs
                 val slices = if (count >= SLICE * 2) Hybrid.slices(page, position + 1, end, bitWidth, count, count / SLICE) else listOf(intArrayOf(0, position + 1))
                 parallelMap(slices.indices.toList()) { k ->
                     val from = slices[k][0]
                     val to = if (k + 1 < slices.size) slices[k + 1][0] else count
-                    Hybrid.decode(page, slices[k][1], end, bitWidth, to - from, indices, from)
-                    d.gather(indices, from, to, this, at)
+                    if (codes != null) decodeCodes(page, slices[k][1], end, bitWidth, to - from, d.size, codes, at + from)
+                    else {
+                        Hybrid.decode(page, slices[k][1], end, bitWidth, to - from, indices, from)
+                        d.values.gather(indices, from, to, this, at)
+                    }
                 }
             }
             else -> return false
@@ -525,8 +734,7 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
             when (header.type) {
                 PageType.DICTIONARY_PAGE -> {
                     val h = header.dictionaryPageHeader ?: throw IllegalArgumentException("No dictionary page header")
-                    val page = decompress(meta.codec, bytes, start, header.compressedPageSize, header.uncompressedPageSize)
-                    dictionary = PageValues.plain(column, page, 0, page.size, h.numValues)
+                    dictionary = Dictionary(column, h.numValues) { decompress(meta.codec, bytes, start, header.compressedPageSize, header.uncompressedPageSize) }
                 }
                 PageType.DATA_PAGE -> {
                     val h = header.dataPageHeader ?: throw IllegalArgumentException("No data page header")
@@ -569,7 +777,7 @@ private class ColumnBuilder(private val column: ParquetColumn, private val rowCo
 
     private fun addPage(count: Int, encoding: Int, page: ByteArray, position: Int, end: Int, repetition: IntArray?, definition: IntArray?) {
         val nonNull = if (definition == null) count else definition.count { it == maxDefinition }
-        val values = pageValues(nonNull, encoding, page, position, end, dictionary)
+        val values = pageValues(nonNull, encoding, page, position, end, dictionary?.values)
         if (column.isList) addListValues(count, values, repetition!!, definition!!) else addValues(count, values, definition)
     }
 

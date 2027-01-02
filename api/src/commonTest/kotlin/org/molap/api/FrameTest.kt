@@ -5,6 +5,7 @@
  */
 package org.molap.api
 
+import org.molap.dataframe.dataColumnOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -187,5 +188,34 @@ class FrameTest {
         assertEquals("1969-12-31", frame.value(3, "d").toString())
         assertEquals(1, frame.filter("YEAR(d) = 1970").rowCount)
         assertFailsWith<IllegalArgumentException> { frame.epochDays("t") }
+    }
+
+    @Test
+    fun fillNullOfAColumnWithoutValues() {
+        val frame = Frame.of("x" to dataColumnOf(String::class, listOf(null, null)), "y" to dataColumnOf(Int::class, listOf(1, 2)))
+        val filled = frame.fillNull("x", 1.5)
+        assertEquals("f64", filled.columnType("x"))
+        assertContentEquals(doubleArrayOf(1.5, 1.5), filled.doubles("x"))
+        assertContentEquals(arrayOf("x", "y"), filled.columnNames())
+        // a number keeps the class of a column of numbers
+        assertEquals("i32", Frame.of("x" to dataColumnOf(Int::class, listOf(null))).fillNull("x", 2.0).columnType("x"))
+        val floats = Frame.of("x" to dataColumnOf(Float::class, listOf(1f, null)))
+        assertFailsWith<IllegalArgumentException> { floats.fillNull("x", 1e300) }
+        assertEquals(Float.POSITIVE_INFINITY, floats.fillNull("x", Double.POSITIVE_INFINITY).value(1, "x"))
+    }
+
+    @Test
+    fun numbersOfRowsAreNotNegative() {
+        for (wrong in listOf<() -> Frame>({ sales.head(-1) }, { sales.tail(-1) }, { sales.slice(-1, 2) }, { sales.slice(0, -1) })) {
+            assertFailsWith<IllegalArgumentException> { wrong() }
+        }
+        assertEquals(0, sales.head(0).rowCount)
+        assertEquals(0, sales.slice(10, 5).rowCount)
+    }
+
+    @Test
+    fun valuesOutOfReach() {
+        assertFailsWith<IllegalArgumentException> { Frame.of(arrayOf("d"), arrayOf(listOf(Frame.dateOf(Int.MAX_VALUE)))).epochMicros("d") }
+        assertContentEquals(arrayOf<String?>("00ff", null), Frame.of("b" to dataColumnOf(ByteArray::class, listOf(byteArrayOf(0, -1), null))).strings("b"))
     }
 }

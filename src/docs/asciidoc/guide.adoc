@@ -444,6 +444,8 @@ Java library are marked JVM.
 === CSV
 
 `+readCsv+` reads RFC 4180 text: quoted fields, line breaks within them, another delimiter. Empty fields are nulls.
+With the names of columns, `+ColumnStoreDataFrame.readCsv(text, listOf("city", "units"))+`, it reads only these (since
+2027.1.1), which takes a fraction of the time where the others are many or hold long texts.
 Integers become `+Int+`, or `+Long+` if one does not fit (identifiers keep all their digits), decimals `+Double+`, and the other columns are passed to an `+AutoConverter+` (booleans,
 geometries) or kept as strings.
 
@@ -1429,6 +1431,16 @@ include::{swift}/Expressions.swift[tag=operators,indent=0]
 ----
 ====
 
+[[expressions-times]]
+==== Dates and times
+
+`+LocalDate+`, `+LocalDateTime+` and `+Instant+` are compared with each other and with ISO texts, those without a zone in UTC:
+`+at > '2027-01-01 05:00'+`, `+day IN ('2027-01-01', '2027-01-02')+`, `+at >= day+`. Two texts are compared as texts:
+`+TO_DATETIME(text) > '2027-01-01 05:00'+` takes those of a column as times. So do `+GREATEST+`, `+LEAST+` and `+NULLIF+`.
+
+A text of the expression that is no date or time, as in `+day > 'yesterday'+`, is an error; a row where the text of a column is none is
+left out. A column of no one type compares its dates and times with others, and its texts with texts.
+
 [[expressions-functions]]
 ==== Functions
 
@@ -1459,9 +1471,10 @@ include::{kotlin}/Expressions.kt[tag=text-dates,indent=0]
 [[expressions-errors]]
 === Errors
 
-`+ExpressionParser.parse+` throws a `+ParseException+` with the position of the error. A calculated column whose
-expression does not parse keeps the error and gives nulls; a row where the expression cannot be evaluated (a null
-or a value of the wrong type) gives a null there.
+`+ExpressionParser.parse+` throws a `+ParseException+` with the position of the error; so do `+filter+` and `+add+`, also for a text
+compared with dates or times that is none. `+ExpressionParser.parse(expression, schema)+` checks the latter without evaluating anything.
+A calculated column whose expression does not parse keeps the error and gives nulls; with such a text, nulls where a row needs the
+comparison. A row where the expression cannot be evaluated (a null or a value of the wrong type) gives a null there.
 
 [.tabs]
 ====
@@ -3259,9 +3272,10 @@ their language: a `+sql+` method or function on a frame, and a context of named 
 * Aggregates of any expression: `+COUNT(*)+`, `+COUNT(x)+`, `+COUNT(DISTINCT x)+`, `+SUM+`, `+AVG+`/`+MEAN+`, `+MIN+`, `+MAX+`, `+MEDIAN+`, `+STDDEV+`/`+STDDEV_SAMP+`/`+STD+`, `+STDDEV_POP+`, `+VARIANCE+`/`+VAR_SAMP+`/`+VAR+`, `+VAR_POP+`, `+FIRST+`/`+ANY_VALUE+`, `+LAST+`, `+PERCENTILE_CONT(p) WITHIN GROUP (ORDER BY x [DESC])+`, `+QUANTILE(x, p)+`/`+QUANTILE_CONT(x, p)+` (linear). Nulls are ignored, a group without a value gives null, and an aggregate without `+GROUP BY+` gives one row even over no row. Aggregates can be used inside expressions: `+SUM(a) / COUNT(*)+`, `+ROUND(AVG(x), 2)+`.
 * Expressions: MOLAP's <<expressions,expression language>> (arithmetic, comparisons, `+AND+`/`+OR+`/`+NOT+`, `+CASE+`, `+IN+`, `+BETWEEN+`, `+IS [NOT] NULL+`, `+LIKE+`/`+ILIKE+`, its functions), plus `+||+`, `+CAST(x AS DOUBLE | VARCHAR | DATE | TIMESTAMP)+` (a text that is no number is null `+AS DOUBLE+`, not an error), `+DATE '…'+`, `+TIMESTAMP '…'+`, `+ROUND(x)+` and `+ROUND(x, n)+` (halves away from zero), `+SUBSTRING+`/`+SUBSTR+` and `+STRPOS+`/`+INSTR+`/`+POSITION(a IN b)+` counting from 1, and `+IFNULL+`, `+NVL+`, `+GREATEST+`, `+LEAST+`, `+LEN+`, `+CHAR_LENGTH+`.
 * Conditions (`+WHERE+`, `+HAVING+`, `+ON+`, `+CASE WHEN+`, and those that `+GROUP BY+` groups by) follow SQL's logic of three values: `+NULL OR TRUE+` is true, `+NOT NULL+` and `+NULL = NULL+` are null, a `+CASE+` goes past a null condition, and nothing is known to be `+NOT IN+` a list with a null. A number is true if it is not 0; a text is no condition.
+* Instants, dates and times without a zone, dates, and ISO texts are compared with each other, in conditions and as the keys of joins, those without a zone in UTC: `+at > TIMESTAMP '2027-01-01 05:00:00'+`, `+day = '2027-01-01'+`, `+at >= DATE '2027-01-01'+`. A text in the query that is no date or time is an error, one in a column is null. A column of no one type compares its dates and times with a `+TIMESTAMP '…'+`, but not with a text, which may be a text there too. So are they in the <<expressions-times,expressions>> of `+filter+`.
 
 The SQL engine is tested against results computed by hand on the JVM, JavaScript and Wasm, and on the JVM against
-DuckDB: 93 queries over generated tables, 3,000 rows with nulls, a hierarchy and a network among them, give the same results.
+DuckDB: 109 queries over generated tables, 3,000 rows with nulls, times, a hierarchy and a network among them, give the same results.
 
 [[sql-what-is-not-supported]]
 === What is not supported

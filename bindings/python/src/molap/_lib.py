@@ -41,12 +41,12 @@ def _candidates() -> list[Path]:
     here = Path(__file__).resolve().parent
     for name in ("libmolap.dylib", "libmolap.so", "molap.dll"):
         found.append(here / name)
-    # the library built in the repository: bindings/python/src/molap -> the root of the repository
-    for start in (here, Path.cwd().resolve()):
-        for parent in (start, *start.parents):
-            if (parent / "settings.gradle.kts").exists() and (parent / _DEFAULT).exists():
-                found.append(parent / _DEFAULT)
-                break
+    # the library built in the repository: bindings/python/src/molap -> the root of the repository. Never from the
+    # current directory: a library left there by somebody else would be run
+    for parent in here.parents:
+        if (parent / "settings.gradle.kts").exists() and (parent / _DEFAULT).exists():
+            found.append(parent / _DEFAULT)
+            break
     system = ctypes.util.find_library("molap")
     if system:
         found.append(Path(system))
@@ -64,8 +64,9 @@ def _load() -> ctypes.CDLL:
         else:
             tried.append(str(path))
     raise ImportError(
-        "Cannot find libmolap: set MOLAP_LIB to the path of libmolap.dylib, or build it in the repository with "
-        "./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true"
+        "Cannot find libmolap. The wheels of molap have it for macOS on Apple silicon, Linux (x86_64 and aarch64, with "
+        "glibc) and Windows (x86_64); elsewhere, set MOLAP_LIB to the path of libmolap "
+        "(https://www.molap.org/documentation/python/)"
         + (f" (tried {', '.join(tried)})" if tried else "")
     )
 
@@ -127,6 +128,8 @@ _SIGNATURES = {
     "molap_fill_null_f64": (P, [P, S, F64]),
     "molap_fill_null_i64": (P, [P, S, I64]),
     "molap_fill_null_bool": (P, [P, S, ctypes.c_uint8]),
+    "molap_fill_null_date": (P, [P, S, I32]),
+    "molap_fill_null_datetime": (P, [P, S, I64]),
     "molap_fill_null_str": (P, [P, S, S]),
     # columns
     "molap_select": (P, [P, P, I32]),
@@ -165,6 +168,29 @@ for _name, (_res, _args) in _SIGNATURES.items():
     _f.argtypes = _args
 
 
+# Whether the library was used in this process: it has threads from then on
+_used = False
+
+
+def _after_fork() -> None:
+    """In the child of a fork, which has none of the library's threads: a call would wait for them for ever."""
+
+    def refuse(*args: object) -> None:
+        raise MolapError(
+            "MOLAP was used before this process was forked, and cannot be used after it: start the processes with "
+            "multiprocessing's method 'spawn' or 'forkserver'"
+        )
+
+    if _used:
+        for name, (result, _) in _SIGNATURES.items():
+            if result is not None:  # those that only release are left
+                setattr(lib, name, refuse)
+
+
+if hasattr(os, "register_at_fork"):  # not on Windows
+    os.register_at_fork(after_in_child=_after_fork)
+
+
 def last_error() -> str:
     message = lib.molap_last_error()
     return message.decode("utf-8", "replace") if message else "unknown error"
@@ -172,6 +198,8 @@ def last_error() -> str:
 
 def check_frame(handle: Optional[int]) -> int:
     """The handle, or a MolapError with the message of the library if it is NULL."""
+    global _used
+    _used = True
     if not handle:
         raise MolapError(last_error())
     return handle
@@ -184,6 +212,8 @@ def check_status(status: int) -> None:
 
 def take_string(pointer: Optional[int]) -> str:
     """The text of a string returned by the library, released."""
+    global _used
+    _used = True
     if not pointer:
         raise MolapError(last_error())
     try:
@@ -193,7 +223,19 @@ def take_string(pointer: Optional[int]) -> str:
 
 
 def encode(s: str) -> bytes:
-    return s.encode("utf-8")
+    """The UTF-8 bytes of ``s`` for the library, which would end it at a character NUL: refused."""
+    if not isinstance(s, str):
+        raise TypeError(f"MOLAP takes a str here, not {type(s).__name__}")
+    return whole(s.encode("utf-8"))
+
+
+def whole(text: bytes) -> bytes:
+    """The ``text``, a MolapError if it has the character NUL, at which the library would end it."""
+    at = text.find(b"\0")
+    if at >= 0:
+        near = text[max(0, at - 20):at + 20].decode("utf-8", "replace")
+        raise MolapError(f"The text has the character NUL, which MOLAP cannot take: {near!r}")
+    return text
 
 
 def string_array(names: "list[str]") -> tuple[Optional[ctypes.Array], int]:
@@ -208,7 +250,7 @@ def version() -> str:
     return take_string(lib.molap_version())
 
 
-__all__ = ["lib", "MolapError", "check_frame", "check_status", "take_string", "string_array", "encode", "version"]
+__all__ = ["lib", "MolapError", "check_frame", "check_status", "take_string", "string_array", "encode", "whole", "version"]
 
 if sys.byteorder != "little":  # pragma: no cover
     raise ImportError("MOLAP's binding assumes a little-endian machine")

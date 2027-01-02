@@ -16,17 +16,17 @@ import kotlin.reflect.KClass
 class InPredicate(val value: Expression, val items: List<Expression>, val negated: Boolean = false) : AbstractPredicate() {
     override fun getBoolean(tuple: Tuple): Boolean {
         val v = value.get(tuple) ?: throw NullPointerException("NULL IN (…)")
-        // an item that cannot be computed fails the row only if no other equals the value
+        // an item that cannot be computed or compared fails the row only if no other equals the value
         var failure: Throwable? = null
         for (item in items) {
-            val other = try {
+            val isEqual = try {
                 if (failure != null && item is ArithmeticExpression && item.isNull(tuple)) continue
-                item.get(tuple)
+                TypeLib.areEqual(value, v, item, item.get(tuple), tuple.schema)
             } catch (t: Throwable) {
                 failure = t
                 continue
             }
-            if (TypeLib.areEqual(value, v, item, other, tuple.schema)) return !negated
+            if (isEqual) return !negated
         }
         failure?.let { throw it }
         return negated

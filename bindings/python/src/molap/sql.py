@@ -8,7 +8,7 @@ from __future__ import annotations
 import weakref
 from typing import Any, List, Mapping, Optional
 
-from ._lib import MolapError, check_status, encode, last_error, lib, take_string
+from ._lib import MolapError, check_frame, check_status, encode, last_error, lib, take_string
 from .frame import DataFrame
 
 
@@ -29,9 +29,7 @@ class SqlContext:
 
     def __init__(self, frames: Optional[Mapping[str, DataFrame]] = None, **named: DataFrame) -> None:
         """A context of the ``frames`` (a dict of names and frames) and the frames given by keyword."""
-        handle = lib.molap_context_new()
-        if not handle:
-            raise MolapError(last_error())
+        handle = check_frame(lib.molap_context_new())
         self._handle = handle
         self._finalizer = weakref.finalize(self, lib.molap_context_free, handle)
         self._finalizer.atexit = False

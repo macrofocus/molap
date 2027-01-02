@@ -92,7 +92,12 @@ internal fun FunctionTable.registerMoreFunctions() {
     addFunction("NULLIF") {
         ObjectFunction("NULLIF", 2, 2, { s -> param(0).getType(s) }) { t ->
             val a = param(0).get(t)
-            if (a != null && TypeLib.areEqual(param(0), a, param(1), valueOrNull(param(1), t), t.schema)) null else a
+            val isEqual = a != null && try {
+                TypeLib.areEqual(param(0), a, param(1), param(1).get(t), t.schema)
+            } catch (x: Throwable) {
+                false
+            }
+            if (isEqual) null else a
         }
     }
 
@@ -188,20 +193,40 @@ internal fun valueOrNull(e: Expression, t: Tuple): Any? = try {
     null
 }
 
-/** The function [name] of the greatest ([sign] 1) or least (-1) of its arguments that are not null: numbers, texts, dates and others that compare. */
+/**
+ * The function [name] of the greatest ([sign] 1) or least (-1) of its arguments that are not null: numbers, texts, dates and others that
+ * compare. Dates, times and texts of several classes as those of one ([timeOfAll]), the texts that are none left out.
+ */
 private fun FunctionTable.extreme(name: String, sign: Int) = addFunction(name) {
-    var typed: Pair<Schema, KClass<*>>? = null
-    ObjectFunction(name, VARARGS, 1, { s -> TypeLib.typeOfValues(parameters, s) }) { t ->
+    // the type on the schema last asked, and the class of times the arguments are compared as
+    var typed: Triple<Schema, KClass<*>, KClass<*>?>? = null
+    fun ObjectFunction.typeOn(schema: Schema): Triple<Schema, KClass<*>, KClass<*>?> {
+        val types = parameters.map { typesOf(it, schema) }
+        val time = timeOfAll(parameters, types)
+        return Triple(schema, time ?: TypeLib.typeOfValues(types.map { it.type }), time)
+    }
+    ObjectFunction(name, VARARGS, 1, { s -> typeOn(s).second }) { t ->
+        val (_, type, time) = typed?.takeIf { it.first === t.schema } ?: typeOn(t.schema).also { typed = it }
         var best: Any? = null
         for (p in parameters) {
-            val value = valueOrNull(p, t) ?: continue
-            if (best == null || DefaultLiteralComparator.compare(value, best) * sign > 0) best = value
+            val value = valueOrNull(p, t).let { if (time == null) it else asTime(it, time) } ?: continue
+            // in columns of no one type too, the times by their instants
+            if (best == null || (compareInstants(value, best) ?: DefaultLiteralComparator.compare(value, best)) * sign > 0) best = value
         }
-        best?.let {
-            val type = typed?.takeIf { it.first === t.schema }?.second ?: getType(t.schema).also { typed = t.schema to it }
-            picked(it, type)
-        }
+        best?.let { picked(it, type) }
     }
+}
+
+/** Where the time of the day starts in the [text] of a date and time, at the T or the blank; -1 if it has none. */
+internal fun timeStart(text: String): Int = text.indexOfAny(charArrayOf('T', 't', ' '))
+
+/** The [text] as an instant if it has an offset, as 2027-01-01T05:00:00Z or 2027-01-01 05:00+01:00, null if not. */
+internal fun zonedInstant(text: String): Instant? {
+    val time = timeStart(text)
+    val offset = if (time < 0) -1 else text.indexOfAny(charArrayOf('Z', 'z', '+', '-'), time + 1)
+    if (offset < 0) return null
+    // without seconds
+    return Instant.parse(text.substring(0, time) + "T" + text.substring(time + 1, offset) + (if (offset - time == 6) ":00" else "") + text.substring(offset))
 }
 
 /** A date or time (LocalDate, LocalDateTime, Instant in UTC, or ISO text) as a LocalDateTime. */
@@ -210,10 +235,8 @@ internal fun dateTime(value: Any): LocalDateTime = when (value) {
     is LocalDate -> LocalDateTime(value, LocalTime(0, 0))
     is Instant -> value.toLocalDateTime(TimeZone.UTC)
     is String -> when {
-        value.length <= 10 -> LocalDateTime(LocalDate.parse(value), LocalTime(0, 0))
-        value.endsWith("Z") || value.substring(10).contains('+') || value.substring(10).lastIndexOf('-') > 0 ->
-            Instant.parse(value).toLocalDateTime(TimeZone.UTC)
-        else -> LocalDateTime.parse(value.replace(' ', 'T'))
+        timeStart(value) < 0 -> LocalDateTime(LocalDate.parse(value), LocalTime(0, 0))
+        else -> zonedInstant(value)?.toLocalDateTime(TimeZone.UTC) ?: LocalDateTime.parse(value.replace(' ', 'T'))
     }
     else -> throw IllegalArgumentException("Not a date or time: $value")
 }

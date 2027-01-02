@@ -22,6 +22,8 @@ class ParseException(message: String, val expression: String, val position: Int)
  * - Literals: `TRUE`, `FALSE`, `NULL`, integers (`1`, `0x1F`), longs (`1L`), doubles (`1.0`, `.5`, `2e6`),
  *   floats (`1.0f`), strings (`"text"` or `'text'`, with `\n \t \b \r \f \\ \' \"` and octal escapes).
  * - Field references: `name` or `[name with spaces]` (brackets also allow names clashing with keywords).
+ * - Dates and times (LocalDate, LocalDateTime, Instant) compare with each other and with ISO texts, `at > '2027-01-01 05:00'`, those
+ *   without a zone in UTC.
  * - Operators, from lowest to highest precedence: `OR`/`||`, `XOR`, `AND`/`&&`, `=`/`==` `!=`/`<>`,
  *   `<` `>` `<=` `>=`, `+` `-` `%`, `*` `/` `^`, unary `+` `-` `NOT`/`!`. All binary operators are
  *   left-associative. `+` concatenates when either side is a String.
@@ -39,6 +41,12 @@ class ParseException(message: String, val expression: String, val position: Int)
 object ExpressionParser {
     /** Parses [expression], throwing a [ParseException] if it is not valid. */
     fun parse(expression: String): Expression = Parser(expression, Lexer(expression).tokenize()).parse()
+
+    /**
+     * Parses [expression] for the columns of the [schema], throwing a [ParseException] also if it compares dates or times with a text that
+     * is none, as `day > 'yesterday'`.
+     */
+    fun parse(expression: String, schema: Schema): Expression = parse(expression).also { checkTimes(it, expression, schema) }
 
     /** Parses [expression], returning null if it is not valid. */
     fun parseOrNull(expression: String): Expression? = try {
@@ -311,7 +319,15 @@ internal class Parser(private val input: String, private val tokens: List<Token>
         return e
     }
 
-    private fun expression(): Expression = orExpression()
+    private var depth = 0
+
+    /** What [parse] reads, one level deeper: an error beyond [MAXIMUM_DEPTH], where the stack would overflow at some point. */
+    private inline fun deeper(parse: () -> Expression): Expression {
+        if (++depth > MAXIMUM_DEPTH) error("Nested more than $MAXIMUM_DEPTH levels deep")
+        return parse().also { depth-- }
+    }
+
+    private fun expression(): Expression = deeper { orExpression() }
 
     private fun predicate(e: Expression, operator: String, token: Token): Predicate =
         e as? Predicate ?: error("Operand of $operator must be a boolean predicate, found $e", token)
@@ -458,7 +474,7 @@ internal class Parser(private val input: String, private val tokens: List<Token>
     private fun unaryExpression(): Expression = when (current.type) {
         TokenType.ADD, TokenType.SUB -> {
             val negate = next().type == TokenType.SUB
-            val e = unaryExpression()
+            val e = deeper { unaryExpression() }
             when {
                 !negate -> e
                 e is NumericLiteral -> e.negate()
@@ -467,7 +483,7 @@ internal class Parser(private val input: String, private val tokens: List<Token>
         }
         TokenType.NOT -> {
             val t = next()
-            when (val e = unaryExpression()) {
+            when (val e = deeper { unaryExpression() }) {
                 is NotPredicate -> e.predicate
                 is Predicate -> NotPredicate(e)
                 else -> error("Can't negate a non-predicate: $e", t)
@@ -483,7 +499,7 @@ internal class Parser(private val input: String, private val tokens: List<Token>
             TokenType.LONG -> NumericLiteral(next().value as Long)
             TokenType.FLOAT -> NumericLiteral(next().value as Float)
             TokenType.DOUBLE -> NumericLiteral(next().value as Double)
-            TokenType.STRING -> ObjectLiteral(next().value as String)
+            TokenType.STRING -> ObjectLiteral(next().value as String).also { it.position = t.position }
             TokenType.TRUE -> { next(); BooleanLiteral(true) }
             TokenType.FALSE -> { next(); BooleanLiteral(false) }
             TokenType.NULL -> { next(); ObjectLiteral(null) }
@@ -540,6 +556,9 @@ internal class Parser(private val input: String, private val tokens: List<Token>
     }
 
     private companion object {
+        /** The levels of parentheses, functions, signs and NOTs: a few hundred overflow the stack of some threads. */
+        const val MAXIMUM_DEPTH = 200
+
         val OPERAND_STARTS = setOf(
             TokenType.IDENTIFIER, TokenType.QUOTED, TokenType.INT, TokenType.LONG, TokenType.DOUBLE, TokenType.FLOAT,
             TokenType.STRING, TokenType.LPAREN, TokenType.TRUE, TokenType.FALSE,
@@ -577,13 +596,19 @@ internal class Parser(private val input: String, private val tokens: List<Token>
     }
 
     private fun ifStatement(): Expression {
-        val ifToken = expect(TokenType.IF)
-        val test = expression()
-        expect(TokenType.THEN)
-        val thenExpression = expression()
-        expect(TokenType.ELSE)
-        val elseExpression = expression()
-        val predicate = test as? Predicate ?: error("IF-statement test must be a predicate, found $test", ifToken)
-        return IfExpression(predicate, thenExpression, elseExpression)
+        val tests = ArrayList<Predicate>()
+        val values = ArrayList<Expression>()
+        // IF … ELSE IF … ELSE …, a list rather than a nesting, one after the other
+        do {
+            val ifToken = expect(TokenType.IF)
+            val test = expression()
+            expect(TokenType.THEN)
+            values.add(expression())
+            expect(TokenType.ELSE)
+            tests.add(test as? Predicate ?: error("IF-statement test must be a predicate, found $test", ifToken))
+        } while (at(TokenType.IF))
+        var result = expression()
+        for (i in tests.indices.reversed()) result = IfExpression(tests[i], values[i], result)
+        return result
     }
 }

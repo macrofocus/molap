@@ -4,6 +4,8 @@
  */
 package org.molap.sql
 
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import org.molap.dataframe.ColumnStoreDataFrame
 import org.molap.dataframe.DataFrame
 import org.molap.dataframe.quotingHint
@@ -20,7 +22,14 @@ import org.molap.expression.IS_TRUE
 import org.molap.expression.LOGIC
 import org.molap.expression.ParseException
 import org.molap.expression.Schema
+import org.molap.expression.TIME_CLASSES
 import org.molap.expression.TO_NUMBER
+import org.molap.expression.TypeLib
+import org.molap.expression.classesOf
+import org.molap.expression.commonTime
+import org.molap.expression.hasTimeOfDay
+import org.molap.expression.instantOrNull
+import org.molap.expression.timeFunction
 import org.molap.subset.RangeOrder
 import kotlin.reflect.KClass
 
@@ -96,11 +105,32 @@ internal class AggState(var source: AnyFrame, val keys: List<GroupKey>) {
 /**
  * Where an expression is translated: the columns of [rel]; after the aggregation if [agg] is not null (the columns of
  * the groups and of the aggregations, the aggregate functions allowed); [aliases] the columns of the items of the
- * SELECT by their lower-case names (for HAVING and ORDER BY).
+ * SELECT by their lower-case names (for HAVING and ORDER BY), of the classes [typeOfItem] gives.
  *
  * @author Luc Girardin
  */
-internal class Ctx(val rel: Relation, val clause: String, val agg: AggState? = null, val aliases: Map<String, String> = emptyMap())
+internal class Ctx(val rel: Relation, val clause: String, val agg: AggState? = null, val aliases: Map<String, String> = emptyMap(), private val typeOfItem: (String) -> KClass<*> = { Any::class }) {
+    private val names by lazy { rel.frame.columns().toHashSet() }
+
+    /** Whether a column has dates or times. */
+    val hasTimes: Boolean by lazy { rel.frame.columns().any { rel.frame.getColumnClass(it) in TIME_CLASSES } }
+
+    /** The class of the values of the [column]: of the rows, of the groups or an aggregation; Any if it is not known here. */
+    fun typeOf(column: String): KClass<*> {
+        val spec = agg?.specs?.firstOrNull { it.into == column }
+        return when {
+            spec != null -> if (spec.kind in PICKED_KINDS) typeOf(spec.column!!) else Number::class
+            column in names || agg?.keys?.any { it.column == column } == true || agg?.argumentColumns?.containsValue(column) == true -> (agg?.source ?: rel.frame).getColumnClass(column)
+            aliases.containsValue(column) -> typeOfItem(column)
+            else -> Any::class
+        }
+    }
+
+    private companion object {
+        /** The aggregations that give one of the values themselves. */
+        val PICKED_KINDS = setOf(AggKind.MIN, AggKind.MAX, AggKind.FIRST, AggKind.LAST)
+    }
+}
 
 /**
  * The base of the translators of queries: gives the names of the intermediate columns, and the errors with their place
@@ -171,7 +201,7 @@ internal abstract class SqlTranslator(protected val query: String, protected val
             val t = tokens[i]
             if (t.isSymbol("(")) depth++
             if (t.isSymbol(")")) depth--
-            if (depth != 0) continue
+            if (depth != 0 || isColumnOfTable(i)) continue
             if (word) {
                 // not within a CASE … END, nor the AND of a BETWEEN
                 if (t.isWord("CASE")) cases++
@@ -303,13 +333,16 @@ internal abstract class SqlTranslator(protected val query: String, protected val
     protected fun translate(span: Span, ctx: Ctx, condition: Boolean = false, logical: Boolean = false): Translated {
         val e = Emitter()
         val within = inCondition
+        val timesWithin = times
         inCondition = condition || logical
         try {
+            times = timeOperands(span, ctx)
             if (logical) operand(span, ctx, e, span)
             else if (condition) truth(span.start, span.end, ctx, e, span, negate = false, definite = false)
             else emit(span.start, span.end, ctx, e, span)
         } finally {
             inCondition = within
+            times = timesWithin
         }
         val text = e.text.toString()
         try {
@@ -354,15 +387,26 @@ internal abstract class SqlTranslator(protected val query: String, protected val
             val t = tokens[i]
             val agg = ctx.agg
             // a GROUP BY expression, as the column of its values
-            if (agg != null) {
-                val key = agg.keys.firstOrNull { k ->
-                    !k.simple && matchKey(ctx.rel, k, i, to).let { end -> end > 0 && (k.atomic || (i == whole.start && end == whole.end) || isApart(k.level, i, end, from, to)) }
-                }
-                if (key != null) {
-                    e.emit(bracket(key.column, t.position), t.position, key.column)
-                    i = matchKey(ctx.rel, key, i, to)
-                    continue
-                }
+            val key = agg?.keys?.firstOrNull { k ->
+                !k.simple && matchKey(ctx.rel, k, i, to).let { end -> end > 0 && (k.atomic || (i == whole.start && end == whole.end) || isApart(k.level, i, end, from, to)) }
+            }
+            val keyEnd = if (key == null) i else matchKey(ctx.rel, key, i, to)
+            // the operand of a comparison of times of several classes, as one of the class they are compared as: not if the key is more than it
+            val time = times[i]
+            if (time != null && time.end <= to && keyEnd <= time.end) {
+                val operand = Span(i, time.end)
+                times.remove(i)
+                e.emit("${timeFunction(time.type)}(", t.position)
+                emit(operand.start, operand.end, ctx, e, operand)
+                e.emit(")", t.position)
+                times[i] = time
+                i = time.end
+                continue
+            }
+            if (key != null) {
+                e.emit(bracket(key.column, t.position), t.position, key.column)
+                i = keyEnd
+                continue
             }
             val next = tokens.getOrNull(i + 1)
             val named = t.type == SqlTokenType.WORD || t.type == SqlTokenType.QUOTED
@@ -469,7 +513,8 @@ internal abstract class SqlTranslator(protected val query: String, protected val
             return i + 1
         }
         if ((upper == "DATE" || upper == "TIMESTAMP") && tokens.getOrNull(i + 1)?.type == SqlTokenType.STRING && i + 1 < to) {
-            e.emit("${if (upper == "DATE") "TO_DATE" else "TO_DATETIME"}(${stringLiteral(tokens[i + 1].value)})", t.position)
+            if (instantOrNull(tokens[i + 1].value) == null) noTime(tokens[i + 1].value, t)
+            e.emit("${timeFunction(if (upper == "DATE") LocalDate::class else LocalDateTime::class)}(${stringLiteral(tokens[i + 1].value)})", t.position)
             return i + 2
         }
         when (upper) {
@@ -753,6 +798,147 @@ internal abstract class SqlTranslator(protected val query: String, protected val
         return spans
     }
 
+    // ---- times of several classes ----------------------------------------------------------------------------------
+
+    /** The operands of the span being translated that are to be compared as times of another class, by their first token. */
+    private var times = HashMap<Int, TimeOperand>()
+
+    /** Whether the query makes dates or times of others. */
+    private val namesTimes: Boolean by lazy { tokens.any { it.isWord(TIME_WORDS) } }
+
+    private fun noTime(text: String, token: SqlToken): Nothing = error("'$text' is not a date or time", token)
+
+    /**
+     * The operands of the comparisons, BETWEEN, IN, CASE … WHEN, GREATEST and LEAST in the [span], at any depth, that are dates, times or texts of several
+     * classes, as an instant and a TIMESTAMP '…': values of two classes have no order and are never equal, so they are compared as
+     * values of one ([commonTime]). Fails at a text that is no time.
+     */
+    private fun timeOperands(span: Span, ctx: Ctx): HashMap<Int, TimeOperand> {
+        val found = HashMap<Int, TimeOperand>()
+        // most queries have none: nothing more to do for them
+        if (!ctx.hasTimes && !namesTimes) return found
+        times = found
+        var k = span.start - 1
+        while (++k < span.end) {
+            // the argument of an aggregation is translated on its own, with the columns of the rows
+            if (isAggregateCall(k, span.end)) k = closing(k + 1, span.end)
+            val operands = comparedAt(k, span) ?: continue
+            if (operands.any { it.start >= it.end }) continue
+            val classes = operands.map { classesOf(it, ctx) }
+            if (classes.none { c -> c.any { it in TIME_CLASSES } }) continue
+            // a column of no one type may have the texts of an IN or CASE themselves
+            val isOpen = !tokens[k].isWord("BETWEEN") && classes[0].any { RangeOrder.isOpen(it) }
+            val texts = operands.indices.map { if (classes[it] == setOf(String::class)) textOf(operands[it]) else null }
+            // texts as written, those of a column may have a time of the day
+            val hasTimes = operands.indices.any { String::class in classes[it] && hasTimeOfDay(texts[it]) }
+            val type = commonTime(classes.flatten().toSet(), hasTimes) ?: continue
+            for ((n, operand) in operands.withIndex()) {
+                val text = texts[n]
+                if (text != null && isOpen) continue
+                if (text != null && instantOrNull(text) == null) noTime(text, tokens[unbracketed(operand).start])
+                // compares them itself, and gives the first as it is
+                if (tokens[k].isWord("NULLIF")) continue
+                val isOther = classes[n].any { it != type && (it in TIME_CLASSES || it == String::class || RangeOrder.isOpen(it)) }
+                if (isOther && operand.start !in found) found[operand.start] = TimeOperand(operand.end, type)
+            }
+        }
+        return found
+    }
+
+    /** The values that the comparison, BETWEEN, IN, `CASE x`, GREATEST or LEAST at the token [k] of the [span] compares; null if there is none. */
+    private fun comparedAt(k: Int, span: Span): List<Span>? {
+        val t = tokens[k]
+        if (isColumnOfTable(k)) return null
+        if (t.isComparison()) return listOf(Span(operandStart(k, span.start), k), Span(k + 1, operandEnd(k + 1, span.end)))
+        if (t.isWord("CASE")) {
+            val whens = ArrayList<Int>()
+            var inner = 0
+            for (i in k + 1 until span.end) if (!isColumnOfTable(i)) when {
+                tokens[i].isSymbol("(") || tokens[i].isWord("CASE") -> inner++
+                inner > 0 -> if (tokens[i].isSymbol(")") || tokens[i].isWord("END")) inner--
+                tokens[i].isWord("END") -> break
+                tokens[i].isWord("WHEN") -> whens.add(i)
+            }
+            // without a value after the CASE its conditions are comparisons of their own
+            if (whens.isEmpty() || whens[0] == k + 1) return null
+            return listOf(Span(k + 1, whens[0])) + whens.map { Span(it + 1, operandEnd(it + 1, span.end)) }
+        }
+        if (t.isWord(setOf("GREATEST", "LEAST", "NULLIF")) && k + 1 < span.end && tokens[k + 1].isSymbol("(")) return split(k + 2, closing(k + 1, span.end), ",", false)
+        if (!t.isWord(setOf("BETWEEN", "IN"))) return null
+        val value = Span(operandStart(k, span.start), if (k > span.start && tokens[k - 1].isWord("NOT")) k - 1 else k)
+        if (t.isWord("BETWEEN")) {
+            val and = topLevel(k + 1, span.end) { it.isWord("AND") }
+            return if (and < 0) null else listOf(value, Span(k + 1, and), Span(and + 1, operandEnd(and + 1, span.end)))
+        }
+        if (k + 2 >= span.end || !tokens[k + 1].isSymbol("(") || tokens[k + 2].isWord(setOf("SELECT", "WITH"))) return null
+        return listOf(value) + split(k + 2, closing(k + 1, span.end), ",", false)
+    }
+
+    /** Where the operand starts that ends before [k], not before [from]. */
+    private fun operandStart(k: Int, from: Int): Int {
+        var inner = 0
+        var i = if (k > from && tokens[k - 1].isWord("NOT")) k - 2 else k - 1
+        while (i >= from) {
+            val t = tokens[i]
+            if (!isColumnOfTable(i)) when {
+                t.isSymbol(")") || t.isWord("END") -> inner++
+                inner > 0 -> if (t.isSymbol("(") || t.isWord("CASE")) inner--
+                t.isSymbol("(") || t.isWord("CASE") || endsOperand(t) -> return i + 1
+            }
+            i--
+        }
+        return from
+    }
+
+    /** Where the operand ends that starts at [k], not after [to]. */
+    private fun operandEnd(k: Int, to: Int): Int {
+        var inner = 0
+        for (i in k until to) {
+            val t = tokens[i]
+            if (!isColumnOfTable(i)) when {
+                t.isSymbol("(") || t.isWord("CASE") -> inner++
+                inner > 0 -> if (t.isSymbol(")") || t.isWord("END")) inner--
+                t.isSymbol(")") || t.isWord("END") || endsOperand(t) -> return i
+            }
+        }
+        return to
+    }
+
+    private fun endsOperand(t: SqlToken): Boolean = t.isSymbol(",") || t.isComparison() || t.isWord(AROUND_OPERANDS)
+
+    /** The text that the [span] is, if a literal. */
+    private fun textOf(span: Span): String? = unbracketed(span).let { if (it.end - it.start == 1 && tokens[it.start].type == SqlTokenType.STRING) tokens[it.start].value else null }
+
+    /**
+     * The classes of the values of the operand [span]: more than one only if of dates and times, as of COALESCE(at, day); none if it has
+     * none, as NULL, or is not valid, which the translation then says.
+     */
+    private fun classesOf(span: Span, ctx: Ctx): Set<KClass<*>> = try {
+        val inner = unbracketed(span)
+        val literal = if (inner.end - inner.start == 1) tokens[inner.start].type else null
+        when {
+            literal == SqlTokenType.STRING -> setOf(String::class)
+            literal == SqlTokenType.NUMBER -> setOf(Number::class)
+            isCondition(inner.start, inner.end) -> setOf(Boolean::class)
+            else -> {
+                val e = Emitter()
+                emit(inner.start, inner.end, ctx, e, inner)
+                val column = e.first?.takeIf { e.pieces == 1 }
+                if (column != null) setOf(ctx.typeOf(column))
+                else classesOf(ExpressionParser.parse(e.text.toString()), schemaOf(ctx))
+            }
+        }
+    } catch (e: IllegalArgumentException) {
+        emptySet()
+    }
+
+    private fun schemaOf(ctx: Ctx) = object : Schema {
+        override fun getColumnType(field: String): KClass<*> = ctx.typeOf(field)
+    }
+
+    /** The class of the values of the expression [text], translated in the context [ctx]; null if it is NULL. */
+    protected fun typeOf(text: String, ctx: Ctx): KClass<*>? = TypeLib.valueType(ExpressionParser.parse(text), schemaOf(ctx))
+
     /** The sides of the equality [span], if it is one of two values. */
     protected fun equalSides(span: Span): List<Span>? =
         if (levelOf(span) != 1) null else operandsOf(span.start, span.end)?.takeIf { it.size == 2 && tokens[it[0].end].isSymbol("=") }
@@ -778,6 +964,9 @@ internal abstract class SqlTranslator(protected val query: String, protected val
         e.emit(")))", position)
     }
 
+    /** Whether the token [k] is the name of a column after that of its table, which may be a word as END. */
+    private fun isColumnOfTable(k: Int): Boolean = k > 0 && tokens[k - 1].isSymbol(".")
+
     /** The first of the tokens in [from] until [to], outside parentheses and CASE, that [test] takes; -1 if none. */
     private inline fun topLevel(from: Int, to: Int, test: (SqlToken) -> Boolean): Int {
         var depth = 0
@@ -786,7 +975,7 @@ internal abstract class SqlTranslator(protected val query: String, protected val
             val t = tokens[k]
             if (t.isSymbol("(")) depth++
             if (t.isSymbol(")")) depth--
-            if (depth != 0) continue
+            if (depth != 0 || isColumnOfTable(k)) continue
             if (t.isWord("CASE")) cases++
             if (t.isWord("END") && cases > 0) cases--
             if (cases == 0 && test(t)) return k
@@ -909,7 +1098,7 @@ internal abstract class SqlTranslator(protected val query: String, protected val
             val t = tokens[k]
             if (t.isSymbol("(")) depth++
             if (t.isSymbol(")")) depth--
-            if (depth != 0) continue
+            if (depth != 0 || isColumnOfTable(k)) continue
             if (t.isWord("CASE")) cases++
             if (t.isWord("END") && cases > 0) cases--
             if (cases > 0) continue
@@ -988,7 +1177,7 @@ internal abstract class SqlTranslator(protected val query: String, protected val
             val t = tokens[k]
             if (t.isSymbol("(")) depth++
             if (t.isSymbol(")")) depth--
-            if (depth != 0) continue
+            if (depth != 0 || isColumnOfTable(k)) continue
             if (t.isWord("CASE")) cases++
             if (t.isWord("END")) {
                 cases--
@@ -1052,7 +1241,7 @@ internal abstract class SqlTranslator(protected val query: String, protected val
                 if (depth == 0) return k
                 depth--
             }
-            if (depth != 0) continue
+            if (depth != 0 || isColumnOfTable(k)) continue
             if (t.isSymbol(",")) return k
             when {
                 t.isWord("CASE") -> cases++
@@ -1211,6 +1400,12 @@ internal abstract class SqlTranslator(protected val query: String, protected val
 
         /** The words of the conditions on values. */
         private val OPERATORS = setOf("IN", "BETWEEN", "LIKE", "ILIKE", "IS")
+
+        /** The words that an operand of a condition is between. */
+        private val AROUND_OPERANDS = OPERATORS + setOf("AND", "OR", "XOR", "NOT", "WHEN", "THEN", "ELSE", "IF", "AS", "DISTINCT", "ALL")
+
+        /** The words that make a date or a time. */
+        private val TIME_WORDS = setOf("DATE", "TIMESTAMP", "DATETIME", "TO_DATE", "TO_DATETIME")
 
         private val COMPARISONS = setOf("=", "==", "!=", "<>", "<", ">", "<=", ">=")
 

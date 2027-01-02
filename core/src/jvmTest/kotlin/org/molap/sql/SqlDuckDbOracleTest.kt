@@ -5,8 +5,14 @@
  */
 package org.molap.sql
 
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import org.molap.TestTools
 import org.molap.dataframe.DataFrame
+import org.molap.dataframe.columnStoreOf
+import org.molap.dataframe.dataColumnOf
 import org.molap.dataframe.dataFrameOf
 import java.io.File
 import java.util.Locale
@@ -14,6 +20,7 @@ import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.fail
+import kotlin.time.Instant
 
 /**
  * The queries of [SqlContext] against DuckDB as an oracle (its command-line tool, `duckdb`;
@@ -36,6 +43,9 @@ class SqlDuckDbOracleTest {
     private val staff: DataFrame<Int, String, Any?>
     private val links: DataFrame<Int, String, Any?>
 
+    /** Instants, dates and times without a zone, dates, and texts of them, some at the same time. */
+    private val times: DataFrame<Int, String, Any?>
+
     init {
         val random = Random(20261207)
         @Suppress("UNCHECKED_CAST")
@@ -53,9 +63,35 @@ class SqlDuckDbOracleTest {
         }
         @Suppress("UNCHECKED_CAST")
         t = dataFrameOf("id", "category", "region", "value", "units", "active")(*values.toTypedArray()) as DataFrame<Int, String, Any?>
+        // every 6 hours of 4 days
+        fun time() = if (random.nextDouble() < 0.05) null else LocalDateTime(2027, 1, random.nextInt(1, 5), random.nextInt(4) * 6, 0)
+        val ids = (1..500).toList()
+        times = columnStoreOf(
+            "id" to dataColumnOf(Int::class, ids),
+            "moment" to dataColumnOf(Instant::class, ids.map { time()?.toInstant(TimeZone.UTC) }),
+            "wall" to dataColumnOf(LocalDateTime::class, ids.map { time() }),
+            "day" to dataColumnOf(LocalDate::class, ids.map { time()?.date }),
+            "text" to dataColumnOf(String::class, ids.map { time()?.toString() }),
+        )
     }
 
     private val queries = listOf(
+        true to "SELECT id FROM times WHERE moment > TIMESTAMP '2027-01-02 12:00:00' ORDER BY id",
+        true to "SELECT id FROM times WHERE NOT (moment <= '2027-01-02 12:00:00') ORDER BY id",
+        true to "SELECT id FROM times WHERE moment <> TIMESTAMP '2027-01-02 12:00:00' OR wall = '2027-01-02' ORDER BY id",
+        true to "SELECT id FROM times WHERE moment BETWEEN DATE '2027-01-02' AND '2027-01-03 06:00:00' ORDER BY id",
+        true to "SELECT id FROM times WHERE wall NOT BETWEEN DATE '2027-01-02' AND TIMESTAMP '2027-01-03 06:00:00' ORDER BY id",
+        true to "SELECT id FROM times WHERE moment IN ('2027-01-01 00:00:00', '2027-01-02 12:00:00', NULL) ORDER BY id",
+        true to "SELECT id FROM times WHERE wall NOT IN (day, TIMESTAMP '2027-01-02 12:00:00') ORDER BY id",
+        true to "SELECT id, moment = wall, moment < wall, wall >= day, (moment > day) IS NULL FROM times WHERE moment IS NOT NULL AND wall IS NOT NULL AND day IS NOT NULL ORDER BY id",
+        true to "SELECT id FROM times WHERE day >= '2027-01-02' AND day < TIMESTAMP '2027-01-03 06:00:00' ORDER BY id",
+        true to "SELECT id FROM times WHERE CAST(text AS TIMESTAMP) = wall OR moment > wall ORDER BY id",
+        true to "SELECT id, CASE wall WHEN day THEN 'midnight' WHEN moment THEN 'same' ELSE 'other' END AS c FROM times ORDER BY id",
+        false to "SELECT day, COUNT(*) FROM times GROUP BY day HAVING MAX(moment) > TIMESTAMP '2027-01-03 20:00:00' AND MIN(wall) < '2027-01-02 12:00:00'",
+        false to "SELECT a.id, b.id FROM times a JOIN times b ON a.moment = b.wall WHERE a.id < 60",
+        false to "SELECT a.id, b.id FROM times a LEFT JOIN times b ON a.wall = b.day AND a.id = b.id",
+        false to "SELECT a.id, b.id FROM times a FULL JOIN times b ON a.moment = b.day WHERE a.id < 60 OR b.id < 60",
+        false to "SELECT COUNT(*) FROM times a JOIN times b ON a.moment > b.wall AND a.id < 40 AND b.id < 40",
         true to "SELECT * FROM t WHERE value > 50 AND units < 10 ORDER BY id",
         true to "SELECT id, value * units AS revenue FROM t WHERE category = 'beta' OR units IS NULL ORDER BY id",
         true to "SELECT category, COUNT(*), COUNT(value), SUM(units), AVG(value), MIN(value), MAX(value) FROM t GROUP BY category ORDER BY category",
@@ -170,8 +206,9 @@ class SqlDuckDbOracleTest {
                 "columns = {'id': 'INTEGER', 'category': 'VARCHAR', 'region': 'VARCHAR', 'value': 'DOUBLE', 'units': 'INTEGER', 'active': 'BOOLEAN'}); " +
                 "CREATE VIEW regions AS SELECT * FROM read_csv('${rFile.path}', header = true, nullstr = '', " +
                 "columns = {'region': 'VARCHAR', 'manager': 'VARCHAR', 'target': 'DOUBLE'}); " +
-                view(dir, "staff", staff, "{'id': 'INTEGER', 'boss': 'INTEGER', 'pay': 'INTEGER'}") + view(dir, "links", links, "{'a': 'INTEGER', 'b': 'INTEGER', 'km': 'DOUBLE'}")
-            val ctx = SqlContext().register("t", t).register("regions", regions).register("staff", staff).register("links", links)
+                view(dir, "staff", staff, "{'id': 'INTEGER', 'boss': 'INTEGER', 'pay': 'INTEGER'}") + view(dir, "links", links, "{'a': 'INTEGER', 'b': 'INTEGER', 'km': 'DOUBLE'}") +
+                "SET TimeZone = 'UTC'; " + view(dir, "times", times, "{'id': 'INTEGER', 'moment': 'TIMESTAMPTZ', 'wall': 'TIMESTAMP', 'day': 'DATE', 'text': 'VARCHAR'}")
+            val ctx = SqlContext().register("t", t).register("regions", regions).register("staff", staff).register("links", links).register("times", times)
             val failures = ArrayList<String>()
             for ((ordered, query) in queries) {
                 val expected = run(duckdb, setup + query + ";")

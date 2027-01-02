@@ -12,6 +12,7 @@ import org.molap.dataframe.DictionaryColumn
 import org.molap.dataframe.JoinType
 import org.molap.dataframe.ObjectColumn
 import org.molap.dataframe.StillFrame
+import org.molap.dataframe.TemporalColumns
 import org.molap.dataframe.add
 import org.molap.dataframe.canChange
 import org.molap.dataframe.columnSlice
@@ -39,7 +40,10 @@ import org.molap.expression.ExpressionParser
 import org.molap.expression.FunctionExpression
 import org.molap.expression.IfExpression
 import org.molap.expression.ObjectLiteral
+import org.molap.expression.TIME_CLASSES
 import org.molap.expression.TypedNull
+import org.molap.expression.asTime
+import org.molap.expression.commonTime
 import org.molap.index.IntegerRangeUniqueIndex
 import org.molap.subset.RangeOrder
 import kotlin.reflect.KClass
@@ -630,7 +634,8 @@ internal class SqlExecutor(query: String, tokens: List<SqlToken>, private val ta
             val classes = setOf(leftFrame.getColumnClass(leftKeys[k]), rightFrame.getColumnClass(rightKeys[k]))
             // integers of both classes are matched as they are, if one key
             val isMatched = classes.size == 1 || (leftKeys.size == 1 && classes == setOf(Int::class, Long::class) && (type == JoinKind.INNER || type == JoinKind.LEFT))
-            when {
+            // dates, times and texts as times of one class
+            commonTime(classes, hasTimes = true) ?: when {
                 // the numbers of a column of no class: each by its value
                 classes.any { isOpenToNumbers(it) } -> if (classes.all { it in NUMBERS || RangeOrder.isOpen(it) }) Number::class else null
                 isMatched -> null
@@ -641,9 +646,11 @@ internal class SqlExecutor(query: String, tokens: List<SqlToken>, private val ta
         fun isCopied(i: Int) = common[i] != null || mayHoldDoubles(leftFrame.getColumnClass(leftKeys[i])) || mayHoldDoubles(rightFrame.getColumnClass(rightKeys[i]))
         val copied = leftKeys.indices.map { isCopied(it) }
         val ofOneClass = leftKeys.indices.map { leftFrame.getColumnClass(leftKeys[it]) == rightFrame.getColumnClass(rightKeys[it]) }
-        val leftMatch = leftKeys.mapIndexed { i, k -> if (copied[i] || type == JoinKind.RIGHT || type == JoinKind.FULL) fresh("k").also { leftFrame = copy(leftFrame, k, it, common[i], isKey = true) } else k }
+        // of columns of no one type, dates and times are matched as in a condition: not in USING, which shows the copies
+        val usingKeys = using?.size ?: 0
+        val leftMatch = leftKeys.mapIndexed { i, k -> if (copied[i] || type == JoinKind.RIGHT || type == JoinKind.FULL) fresh("k").also { leftFrame = copy(leftFrame, k, it, common[i], isKey = true, timesToo = i >= usingKeys) } else k }
         // and the right one of a RIGHT JOIN that the merged column shows, as the join drops those it matches
-        val rightMatch = rightKeys.mapIndexed { i, k -> if (copied[i] || type == JoinKind.LEFT || type == JoinKind.FULL || (type == JoinKind.RIGHT && !ofOneClass[i])) fresh("k").also { rightFrame = copy(rightFrame, k, it, common[i], isKey = true) } else k }
+        val rightMatch = rightKeys.mapIndexed { i, k -> if (copied[i] || type == JoinKind.LEFT || type == JoinKind.FULL || (type == JoinKind.RIGHT && !ofOneClass[i])) fresh("k").also { rightFrame = copy(rightFrame, k, it, common[i], isKey = true, timesToo = i >= usingKeys) } else k }
         val joinType = when (type) {
             JoinKind.LEFT -> JoinType.LEFT
             JoinKind.RIGHT -> JoinType.RIGHT
@@ -677,7 +684,9 @@ internal class SqlExecutor(query: String, tokens: List<SqlToken>, private val ta
             if (k < 0) columns.add(c) else {
                 // USING: the column merged from both under the name, those of each side only with their qualifier
                 val isNull = c.isNull && right.columns.any { it.actual == rightKeys[k] && it.isNull }
-                columns.add(RelColumn(null, c.name, if (common[k] == null && (copied[k] || !ofOneClass[k])) shown(k) else leftMatch[k], isNull = isNull))
+                // times as on their side, in a FULL JOIN of one class if all are times
+                val isOfCopy = common[k] != null && (common[k] !in TIME_CLASSES || (type == JoinKind.FULL && leftFrame.getColumnClass(leftKeys[k]) in TIME_CLASSES && rightFrame.getColumnClass(rightKeys[k]) in TIME_CLASSES))
+                columns.add(RelColumn(null, c.name, if (!isOfCopy && (copied[k] || !ofOneClass[k])) shown(k) else leftMatch[k], isNull = isNull))
                 columns.add(c.with(star = false, qualifiedOnly = true))
             }
         }
@@ -703,12 +712,21 @@ internal class SqlExecutor(query: String, tokens: List<SqlToken>, private val ta
 
     /**
      * The [frame] with a copy of its column [from] as [to], its numbers of the class [type] if there is one: of Number, each as the one
-     * that stands for all of its value ([exactly]). Its zeros without a sign if it [isKey] of a join.
+     * that stands for all of its value ([exactly]); of a date or time, each as one of that class ([asTime]). Its zeros without a sign if
+     * it [isKey] of a join. The dates and times among the values of Number as instants if [timesToo].
      */
-    private fun copy(frame: AnyFrame, from: String, to: String, type: KClass<*>? = null, isKey: Boolean = false): AnyFrame =
+    private fun copy(frame: AnyFrame, from: String, to: String, type: KClass<*>? = null, isKey: Boolean = false, timesToo: Boolean = false): AnyFrame =
         if (type == Number::class) frame.withComputedColumn(to, Any::class) { df ->
-            DataColumnBuilder(Any::class, df.rowCount, lenient = true).apply { for (v in df.readValues(from)) add(exactly(v)) }.build()
+            DataColumnBuilder(Any::class, df.rowCount, lenient = true).apply { for (v in df.readValues(from)) add((if (timesToo) TemporalColumns.toInstant(v) else null) ?: exactly(v)) }.build()
         }.anyFrame()
+        else if (type in TIME_CLASSES) {
+            // the texts of a column of no class stay texts
+            val isOpen = RangeOrder.isOpen(frame.getColumnClass(from))
+            val into = if (isOpen) Any::class else type!!
+            frame.withComputedColumn(to, into) { df ->
+                DataColumnBuilder(into, df.rowCount, lenient = true).apply { for (v in df.readValues(from)) add(if (isOpen && v is String) v else asTime(v, type!!)) }.build()
+            }.anyFrame()
+        }
         else frame.withComputedColumn(to, type ?: frame.getColumnClass(from)) { source ->
             val df = if (isKey) source.anyFrame().withEqualNumbers(listOf(from)) else source
             (if (type == null) df.columnSlice(from)?.toDataColumn() else null) ?: DataColumnBuilder(type ?: df.getColumnClass(from), df.rowCount, lenient = true).apply {
@@ -755,7 +773,7 @@ internal class SqlExecutor(query: String, tokens: List<SqlToken>, private val ta
             orderColumns = s.orderBy.map { o ->
                 orderTarget(o, items, rel)?.let { items[it].column } ?: run {
                     if (s.distinct) error("With SELECT DISTINCT, ORDER BY expressions must be in the SELECT", tokens[o.span.start].position)
-                    val t = translate(o.span, Ctx(rel, "ORDER BY", aliases = aliases))
+                    val t = translate(o.span, Ctx(rel, "ORDER BY", aliases = aliases) { frame.getColumnClass(it) })
                     t.bare ?: fresh("o").also { frame = frame.addExpression(it, t.text) }
                 }
             }
@@ -788,11 +806,12 @@ internal class SqlExecutor(query: String, tokens: List<SqlToken>, private val ta
                 item.column = t.bare ?: fresh("s").also { pending.add(it to t.text) }
             }
             val aliases = aliases(items)
-            val having = s.having?.let { translate(it, Ctx(rel, "HAVING", agg, aliases), condition = true).text }
+            fun typeOfItem(column: String) = pending.firstOrNull { it.first == column }?.let { typeOf(it.second, Ctx(rel, "SELECT", agg)) } ?: Any::class
+            val having = s.having?.let { translate(it, Ctx(rel, "HAVING", agg, aliases, ::typeOfItem), condition = true).text }
             val order = s.orderBy.map { o ->
                 orderTarget(o, items, rel)?.let { items[it].column!! to null } ?: run {
                     if (s.distinct) error("With SELECT DISTINCT, ORDER BY expressions must be in the SELECT", tokens[o.span.start].position)
-                    val t = translate(o.span, Ctx(rel, "ORDER BY", agg, aliases))
+                    val t = translate(o.span, Ctx(rel, "ORDER BY", agg, aliases, ::typeOfItem))
                     (t.bare ?: fresh("o")) to (if (t.bare == null) t.text else null)
                 }
             }

@@ -9,9 +9,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Version>2027.1.0</Version>
-    <Description>MOLAP for .NET: the data frames of MOLAP over its C library (libmolap).</Description>
+    <Description>Fast data frames for .NET with an expression language and SQL: CSV, JSON and Parquet, grouping, joins, reshaping, statistics. Macrofocus MOLAP over its native library, included for macOS, Linux and Windows.</Description>
     <Company>Macrofocus GmbH</Company>
-    <Copyright>Copyright (c) 2026 Macrofocus GmbH</Copyright>
+    <Copyright>Copyright (c) 2026-2027 Macrofocus GmbH</Copyright>
     <!-- The NuGet package: dotnet pack -c Release, after the shared libmolap of every platform is built
          (./gradlew :molap-api:linkReleaseSharedMacosArm64 linkReleaseSharedLinuxX64 linkReleaseSharedLinuxArm64
          linkReleaseSharedMingwX64 -PnativeEnabled=true, or bindings/release-libmolap.sh); MolapNativeDir
@@ -19,20 +19,31 @@
     <PackageId>Molap</PackageId>
     <Authors>Macrofocus GmbH</Authors>
     <PackageProjectUrl>https://www.molap.org</PackageProjectUrl>
-    <PackageTags>dataframe;molap;sql;csv;parquet</PackageTags>
+    <PackageTags>dataframe;molap;sql;csv;parquet;json;olap;analytics;data</PackageTags>
+    <RepositoryUrl>https://github.com/macrofocus/molap</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <!-- Built in another repository than that one: no commit, which nobody would find there -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <PackageReleaseNotes>https://github.com/macrofocus/molap/releases</PackageReleaseNotes>
+    <!-- No path of the machine that builds it in the assembly -->
+    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
+    <PathMap Condition="'$(Configuration)' == 'Release'">$(MSBuildThisFileDirectory)=/molap/</PathMap>
+    <DebugType>embedded</DebugType>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
     <MolapNativeDir Condition="'$(MolapNativeDir)' == ''">$(MSBuildThisFileDirectory)../../../../api/build/bin</MolapNativeDir>
   </PropertyGroup>
 
-  <!-- The shared libmolap of each runtime, where .NET finds it in an application using the package -->
+  <!-- The shared libmolap of each runtime, where .NET finds it in an application using the package. On Windows
+       libmolap.dll: molap.dll is the same file as the assembly Molap.dll there, and both go into one folder -->
   <ItemGroup>
     <MolapNative Include="$(MolapNativeDir)/macosArm64/releaseShared/libmolap.dylib" Rid="osx-arm64" />
     <MolapNative Include="$(MolapNativeDir)/linuxX64/releaseShared/libmolap.so" Rid="linux-x64" />
     <MolapNative Include="$(MolapNativeDir)/linuxArm64/releaseShared/libmolap.so" Rid="linux-arm64" />
     <MolapNative Include="$(MolapNativeDir)/mingwX64/releaseShared/molap.dll" Rid="win-x64" />
-    <None Include="@(MolapNative)" Pack="true" PackagePath="runtimes/%(Rid)/native/" Visible="false" />
-    <None Include="../../LICENSE;../../README.md" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="@(MolapNative)" Pack="true" PackagePath="runtimes/%(Rid)/native/libmolap%(Extension)" Visible="false" />
+    <None Include="../../LICENSE;../../README.md;../../icon.png" Pack="true" PackagePath="/" Visible="false" />
     <!-- The notices of MOLAP and of the libraries compiled into libmolap -->
     <None Include="../../../../NOTICE;../../../../THIRD-PARTY-NOTICES.txt;../../../../api/THIRD-PARTY-NOTICES-LIBRARIES.txt"
           Pack="true" PackagePath="/" Visible="false" />

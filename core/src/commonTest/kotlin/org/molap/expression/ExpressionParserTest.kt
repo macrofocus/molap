@@ -286,6 +286,22 @@ class ExpressionParserTest {
     }
 
     @Test
+    fun deepNesting() {
+        for ((open, close) in listOf("(" to ")", "ABS(" to ")", "- " to "", "IF TRUE THEN " to " ELSE 0")) {
+            fun nested(depth: Int) = open.repeat(depth) + "1" + close.repeat(depth)
+            ExpressionParser.parse(nested(150))
+            assertTrue(assertFailsWith<ParseException> { ExpressionParser.parse(nested(100_000)) }.message!!.contains("Nested"))
+        }
+        // one after the other are not nested
+        ExpressionParser.parse(List(1000) { "(1)" }.joinToString(" + "))
+        ExpressionParser.parse("IF x = 1 THEN 2 ELSE ".repeat(1000) + "3 + 4")
+        assertEquals(
+            ExpressionParser.parse("IF a THEN 1 ELSE (IF b THEN 2 ELSE (3 + 4))".replace("a ", "x > 1 ").replace("b ", "x > 2 ")).toString(),
+            ExpressionParser.parse("IF x > 1 THEN 1 ELSE IF x > 2 THEN 2 ELSE 3 + 4").toString(),
+        )
+    }
+
+    @Test
     fun parseErrors() {
         fun error(expression: String): ParseException = assertFailsWith<ParseException> { ExpressionParser.parse(expression) }
 

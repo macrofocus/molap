@@ -11,9 +11,11 @@ import org.molap.dataframe.DictionaryColumn
 import org.molap.dataframe.DoubleColumn
 import org.molap.dataframe.IntColumn
 import org.molap.dataframe.LongColumn
+import org.molap.dataframe.columnSlice
 import org.molap.dataframe.readValues
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -298,6 +300,46 @@ class ReadCsvTest {
         assertEquals('\t', detectCsvDelimiter("a\tb\tc\r\n1\t2\t3\r\n"))
         assertEquals(',', detectCsvDelimiter("single\n1\n"))
         assertEquals(',', detectCsvDelimiter(""))
+    }
+
+    /** Only the columns asked for, in the order asked: the same values and types as of the whole text. */
+    @Test
+    fun readsOnlyTheColumnsAskedFor() {
+        val small = "a,b,,a,note\n1,x,2.5,7,\"q, \"\"r\"\"\"\n,,\n\n2,y\n3,x,1,8,\"q, \"\"r\"\"\"\n"
+        // split in parallel, without quotes; and with one
+        val large = buildString {
+            append("id,name,city,value,when\n")
+            for (i in 0 until 60_000) append(i).append(",name ").append(i * 7919L % 30_011).append(",city").append(i % 17).append(',').append(i * 0.5).append(",2027-01-0").append(1 + i % 9).append('\n')
+        }
+        for (text in listOf(small, large, large + "60000,\"a \"\"b\"\"\",\"city3\",1,2027-01-01\n")) {
+            val whole = ColumnStoreDataFrame.readCsv(text)
+            val names = whole.columns().toList()
+            for (columns in listOf(names, names.reversed(), names.drop(2), listOf(names[1]), emptyList())) {
+                for (part in listOf(ColumnStoreDataFrame.readCsv(text, columns), ColumnStoreDataFrame.readCsv(text.toCharArray(), columns))) {
+                    assertEquals(whole.rowCount, part.rowCount)
+                    assertEquals(columns, part.columns().toList())
+                    for (c in columns) {
+                        assertEquals(whole.getColumnClass(c), part.getColumnClass(c), c)
+                        assertEquals(whole.readValues(c).toList(), part.readValues(c).toList(), c)
+                    }
+                }
+            }
+        }
+        assertEquals(listOf("b"), ColumnStoreDataFrame.readCsv(small, listOf("b", "b")).columns().toList())
+        assertFailsWith<IllegalArgumentException> { ColumnStoreDataFrame.readCsv(small, listOf("a", "none")) }
+    }
+
+    /** The dictionary of a large text, coded in parts: its strings once, in the order they first appear. */
+    @Test
+    fun theStringsOfALargeTextInTheirOrder() {
+        val values = List(90_000) { i -> if (i % 11 == 0) null else "key ${(i * 7919L + i / 1000) % 25_013}" }
+        val text = buildString { append("k,n\n"); for ((i, v) in values.withIndex()) append(v ?: "").append(',').append(i).append('\n') }
+        for (t in listOf(text, text + "\"key 5\",1\n\"new\",2\n")) {
+            val expected = if (t === text) values else values + "key 5" + "new"
+            val column = ColumnStoreDataFrame.readCsv(t).columnSlice("k")!!.column as DictionaryColumn<*>
+            assertEquals(expected, column.toList())
+            assertEquals(expected.filterNotNull().distinct(), column.dictionary)
+        }
     }
 }
 

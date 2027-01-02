@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Macrofocus GmbH
 // Author: Luc Girardin <luc.girardin@macrofocus.com>
 // SPDX-License-Identifier: Apache-2.0
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -26,11 +27,30 @@ public sealed class DataFrame : IDisposable
 
     internal DataFrame(FrameHandle handle) => Handle = Native.Check(handle);
 
+    /// <summary>
+    /// A frame that holds its values, rather than a view on those of another: their size is told to the garbage
+    /// collector. The result of an SQL query may be a view, for which this is too much; a collection too many costs less
+    /// than results that pile up.
+    /// </summary>
+    internal static DataFrame Holding(FrameHandle handle)
+    {
+        var frame = new DataFrame(handle);
+        frame.Handle.AddPressure(frame.Height * frame.Width * sizeof(double));
+        return frame;
+    }
+
     /// <summary>The version of MOLAP's C library.</summary>
     public static string Version => Native.TakeString(Native.molap_version());
 
-    /// <summary>The path of the native library in use (MOLAP_LIB, else the one built in the repository), if found.</summary>
-    public static string? LibraryPath => Native.LibraryPath();
+    /// <summary>The path of the native library in use where MOLAP_LIB gives it (or the one built in MOLAP's repository), null for the one of the package.</summary>
+    public static string? LibraryPath
+    {
+        get
+        {
+            _ = Version; // loads the library
+            return Native.LoadedPath;
+        }
+    }
 
     /// <summary>Releases the frame (frames derived from it stay valid).</summary>
     public void Dispose() => Handle.Dispose();
@@ -42,27 +62,33 @@ public sealed class DataFrame : IDisposable
 
     /// <summary>A CSV file, its first line the names of the columns, the types inferred.</summary>
     public static DataFrame ReadCsv(string path, char delimiter = ',') =>
-        new(Native.molap_read_csv_file(path, checked((byte)delimiter)));
+        Holding(Native.molap_read_csv_file(path, Delimiter(delimiter)));
 
     /// <summary>CSV text, its first line the names of the columns, the types inferred.</summary>
     public static DataFrame FromCsvText(string text, char delimiter = ',') =>
-        new(Native.molap_read_csv(text, checked((byte)delimiter)));
+        Holding(Native.molap_read_csv(text, Delimiter(delimiter)));
+
+    /// <summary>The C library takes one byte, and reads one beyond ASCII as another character.</summary>
+    private static byte Delimiter(char delimiter) => char.IsAscii(delimiter)
+        ? (byte)delimiter
+        : throw new ArgumentException($"The delimiter must be an ASCII character, not '{delimiter}'", nameof(delimiter));
 
     /// <summary>A JSON array of objects (nested objects as <c>a.b</c> columns).</summary>
-    public static DataFrame FromJson(string text) => new(Native.molap_read_json(text));
+    public static DataFrame FromJson(string text) => Holding(Native.molap_read_json(text));
 
     /// <summary>A Parquet file.</summary>
-    public static DataFrame ReadParquet(string path) => new(Native.molap_read_parquet_file(path));
+    public static DataFrame ReadParquet(string path) => Holding(Native.molap_read_parquet_file(path));
 
     /// <summary>The bytes of a Parquet file.</summary>
     public static unsafe DataFrame FromParquet(byte[] bytes)
     {
-        fixed (byte* p = bytes) return new(Native.molap_read_parquet(p, bytes.LongLength));
+        fixed (byte* p = bytes) return Holding(Native.molap_read_parquet(p, bytes.LongLength));
     }
 
     /// <summary>
     /// A frame of the columns, each a name and an array of <c>double</c>, <c>double?</c>, <c>int</c>, <c>int?</c>,
-    /// <c>long</c>, <c>long?</c>, <c>bool</c>, <c>bool?</c> or <c>string?</c> (all of the same length).
+    /// <c>long</c>, <c>long?</c>, <c>bool</c>, <c>bool?</c>, <c>string?</c>, <c>DateOnly</c>, <c>DateOnly?</c>,
+    /// <c>DateTime</c> or <c>DateTime?</c> (all of the same length).
     /// </summary>
     public static DataFrame FromColumns(params (string Name, Array Values)[] columns)
     {
@@ -74,10 +100,10 @@ public sealed class DataFrame : IDisposable
     // ---- shape and columns ---------------------------------------------------------------------------------------
 
     /// <summary>The number of rows.</summary>
-    public long Height => Native.molap_height(Handle);
+    public long Height => Native.CheckCount(Native.molap_height(Handle));
 
     /// <summary>The number of columns.</summary>
-    public int Width => Native.molap_width(Handle);
+    public int Width => (int)Native.CheckCount(Native.molap_width(Handle));
 
     /// <summary>The names of the columns, in order.</summary>
     public string[] Columns
@@ -119,7 +145,7 @@ public sealed class DataFrame : IDisposable
     public unsafe double[] GetDoubleArray(string column)
     {
         var values = new double[Rows];
-        fixed (double* v = values) Native.Check(Native.molap_column_f64(Handle, column, v, null));
+        fixed (double* v = values.Length == 0 ? new double[1] : values) Native.Check(Native.molap_column_f64(Handle, column, v, null));
         return values;
     }
 
@@ -230,14 +256,22 @@ public sealed class DataFrame : IDisposable
 
     // ---- rows ----------------------------------------------------------------------------------------------------
 
-    /// <summary>The first n rows.</summary>
-    public DataFrame Head(long n = 5) => new(Native.molap_head(Handle, n));
+    /// <summary>The first n rows (all of them if there are fewer).</summary>
+    public DataFrame Head(long n = 5) => new(Native.molap_head(Handle, NotNegative(n)));
 
-    /// <summary>The last n rows.</summary>
-    public DataFrame Tail(long n = 5) => new(Native.molap_tail(Handle, n));
+    /// <summary>The last n rows (all of them if there are fewer).</summary>
+    public DataFrame Tail(long n = 5) => new(Native.molap_tail(Handle, NotNegative(n)));
 
     /// <summary>The rows from offset, at most length of them.</summary>
-    public DataFrame Slice(long offset, long length) => new(Native.molap_slice(Handle, offset, length));
+    public DataFrame Slice(long offset, long length) =>
+        new(Native.molap_slice(Handle, NotNegative(offset), NotNegative(length)));
+
+    // the C library makes a frame of -1 rows, or of a row of nulls before the first, of a negative number
+    private static long NotNegative(long n, [CallerArgumentExpression(nameof(n))] string? name = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(n, name);
+        return n;
+    }
 
     /// <summary>The rows for which the expression is true: <c>"price > 100 AND city = 'Zurich'"</c>.</summary>
     public DataFrame Filter(string expression) => new(Native.molap_filter(Handle, expression));
@@ -273,11 +307,21 @@ public sealed class DataFrame : IDisposable
     /// <summary>The nulls of the column replaced by the integer (an <c>int</c> too), of the class of the column.</summary>
     public DataFrame FillNull(string column, long value) => new(Native.molap_fill_null_i64(Handle, column, value));
 
+    /// <summary>As with a <c>long</c>: without this one, C# would take the <c>ulong</c> for a <c>double</c>, rounded.</summary>
+    public DataFrame FillNull(string column, ulong value) =>
+        value <= long.MaxValue ? FillNull(column, (long)value) : FillNull(column, (double)value);
+
     /// <summary>The nulls of a column of booleans replaced by the value.</summary>
     public DataFrame FillNull(string column, bool value) => new(Native.molap_fill_null_bool(Handle, column, value ? (byte)1 : (byte)0));
 
     /// <summary>The nulls of the column replaced by the text.</summary>
     public DataFrame FillNull(string column, string value) => new(Native.molap_fill_null_str(Handle, column, value));
+
+    /// <summary>The nulls of a column of type <c>date</c> replaced by the date.</summary>
+    public DataFrame FillNull(string column, DateOnly value) => new(Native.molap_fill_null_date(Handle, column, Dates.ToDays(value)));
+
+    /// <summary>The nulls of a column of type <c>datetime</c> replaced by the date and time as written, whatever its Kind.</summary>
+    public DataFrame FillNull(string column, DateTime value) => new(Native.molap_fill_null_datetime(Handle, column, Dates.ToMicros(value)));
 
     // ---- columns -------------------------------------------------------------------------------------------------
 
@@ -290,7 +334,11 @@ public sealed class DataFrame : IDisposable
     /// <summary>The column renamed.</summary>
     public DataFrame Rename(string from, string to) => new(Native.molap_rename(Handle, from, to));
 
-    /// <summary>The frame with a column computed by the expression (<c>"price * quantity"</c>), replacing one of that name.</summary>
+    /// <summary>
+    /// The frame with a column computed by the expression (<c>"price * quantity"</c>), replacing one of that name. Each
+    /// derived frame reads the one it comes from: compute a chain of several hundred of them (columns added in a loop)
+    /// with <see cref="Collect"/> in between, or it exhausts the stack, which ends the process.
+    /// </summary>
     public DataFrame WithColumn(string name, string expression) => new(Native.molap_with_column(Handle, name, expression));
 
     // ---- groups, joins, reshaping, statistics --------------------------------------------------------------------
@@ -343,7 +391,7 @@ public sealed class DataFrame : IDisposable
     /// of the column values aggregated by aggregate (<c>sum</c>, <c>mean</c>, <c>min</c>, <c>max</c>, <c>first</c>, <c>count</c>).
     /// </summary>
     public DataFrame Pivot(string[] index, string columns, string values, string aggregate = "sum") =>
-        new(Native.molap_pivot(Handle, index, index.Length, columns, values, aggregate));
+        Holding(Native.molap_pivot(Handle, index, index.Length, columns, values, aggregate));
 
     /// <inheritdoc cref="Pivot(string[], string, string, string)"/>
     public DataFrame Pivot(string index, string columns, string values, string aggregate = "sum") =>
@@ -356,17 +404,17 @@ public sealed class DataFrame : IDisposable
     public DataFrame Melt(string[] idColumns, string[]? valueColumns = null, string variableName = "variable", string valueName = "value")
     {
         valueColumns ??= [];
-        return new(Native.molap_melt(Handle, idColumns, idColumns.Length, valueColumns, valueColumns.Length, variableName, valueName));
+        return Holding(Native.molap_melt(Handle, idColumns, idColumns.Length, valueColumns, valueColumns.Length, variableName, valueName));
     }
 
     /// <summary>Each distinct value of the column with its number of rows (column <c>count</c>), the most frequent first.</summary>
-    public DataFrame ValueCounts(string column) => new(Native.molap_value_counts(Handle, column));
+    public DataFrame ValueCounts(string column) => Holding(Native.molap_value_counts(Handle, column));
 
     /// <summary>A row per column: its type, count, nulls, mean, standard deviation, minimum, quartiles and maximum.</summary>
-    public DataFrame Describe() => new(Native.molap_describe(Handle));
+    public DataFrame Describe() => Holding(Native.molap_describe(Handle));
 
     /// <summary>A copy held in columns: the view computed once, independent of its source.</summary>
-    public DataFrame Collect() => new(Native.molap_collect(Handle));
+    public DataFrame Collect() => Holding(Native.molap_collect(Handle));
 
     // ---- SQL -----------------------------------------------------------------------------------------------------
 
@@ -375,7 +423,7 @@ public sealed class DataFrame : IDisposable
     /// <c>sales.Sql("SELECT city, SUM(units) AS units FROM self GROUP BY city")</c>. Several frames are queried
     /// together through a <see cref="SqlContext"/>.
     /// </summary>
-    public DataFrame Sql(string query) => new(Native.molap_sql(Handle, query));
+    public DataFrame Sql(string query) => Holding(Native.molap_sql(Handle, query));
 
     // ---- output --------------------------------------------------------------------------------------------------
 
@@ -433,14 +481,24 @@ public sealed class GroupBy
     /// mean, min, max, median, std, var, first, count (<c>"count()"</c>), n_unique and <c>"quantile(column, 0.9)"</c>.
     /// </summary>
     public DataFrame Agg(params string[] aggregations) =>
-        new(Native.molap_group_by(_frame.Handle, _keys, _keys.Length, aggregations, aggregations.Length));
+        DataFrame.Holding(Native.molap_group_by(_frame.Handle, _keys, _keys.Length, aggregations, aggregations.Length));
 
     /// <summary>A row per group with its number of rows, in a column <c>count</c>.</summary>
     public DataFrame Count() => Agg("count()");
 
     /// <summary>A row per group with the sum of each column named.</summary>
-    public DataFrame Sum(params string[] columns) => Agg(columns.Select(c => $"sum([{c}])").ToArray());
+    public DataFrame Sum(params string[] columns) => Agg(Written("sum", columns));
 
     /// <summary>A row per group with the mean of each column named.</summary>
-    public DataFrame Mean(params string[] columns) => Agg(columns.Select(c => $"mean([{c}])").ToArray());
+    public DataFrame Mean(params string[] columns) => Agg(Written("mean", columns));
+
+    /// <summary>
+    /// The function of each column, which is in brackets but where the frame has a column of that very name: "[x]"
+    /// beside "x".
+    /// </summary>
+    private string[] Written(string function, string[] columns)
+    {
+        var names = _frame.Columns.ToHashSet(); // read once: each name is a call of the library
+        return columns.Select(c => names.Contains($"[{c}]") ? $"{function}({c})" : $"{function}([{c}])").ToArray();
+    }
 }

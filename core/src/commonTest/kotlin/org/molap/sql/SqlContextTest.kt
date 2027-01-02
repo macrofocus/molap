@@ -73,6 +73,17 @@ class SqlContextTest {
     }
 
     @Test
+    fun deepNesting() {
+        val context = SqlContext().register("t", dataFrameOf("x")(1, 2))
+        fun nested(depth: Int) = listOf(
+            "SELECT x FROM t WHERE ${"(".repeat(depth)}x > 1${")".repeat(depth)}",
+            "SELECT x FROM ${"(SELECT x FROM ".repeat(depth)}t WHERE x > 1${")".repeat(depth)}",
+        )
+        for (query in nested(100)) assertEquals(1, context.execute(query).rowCount)
+        for (query in nested(50_000)) assertTrue(assertFailsWith<SqlException> { context.execute(query) }.message!!.contains("Nested"))
+    }
+
+    @Test
     fun keywordColumnsQuoted() {
         val events = dataFrameOf("when", "x")(1, 4, 2, 5, 3, 6)
         val context = SqlContext().register("events", events)

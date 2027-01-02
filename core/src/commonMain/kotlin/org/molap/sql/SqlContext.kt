@@ -30,6 +30,9 @@ import org.molap.dataframe.NumberedDataFrame
  * `PERCENTILE_CONT(p) WITHIN GROUP (ORDER BY x)`, `QUANTILE(x, p)`/`QUANTILE_CONT(x, p)` (linear), of any expression;
  * SUM, MIN and MAX of several arguments are the functions of a row of MOLAP's language.
  *
+ * Instants, dates and times without a zone, dates, and ISO texts are compared with each other, in conditions and as the keys of
+ * joins, those without a zone in UTC; a text of the query that is no date or time is an error, one of a column null.
+ *
  * A query is translated to the operations of MOLAP on whole columns (filters, computed columns, its grouping kernel,
  * joins on equal keys, sorts, distinct, concatenation), not interpreted row by row; its result is a view of the frames
  * registered where those operations give one (computed again when they change), its rows numbered from 0.

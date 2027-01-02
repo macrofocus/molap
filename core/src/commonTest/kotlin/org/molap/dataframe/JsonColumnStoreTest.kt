@@ -44,6 +44,17 @@ class JsonColumnStoreTest {
     }
 
     @Test
+    fun readsIntegersBeyond64Bits() {
+        fun read(number: String) = ColumnStoreDataFrame.readJson("[{\"n\":$number}]").getValueAt(0, "n")
+        for (n in listOf("18446744073709551616", "18446744073709551623", "39457680698538991951", "-18446744073709551617", "9223372036854775808"))
+            assertEquals<Any?>(n.toDouble(), read(n), n)
+        assertEquals<Any?>(Long.MAX_VALUE, read("9223372036854775807"))
+        assertEquals<Any?>(Long.MIN_VALUE, read("-9223372036854775808"))
+        assertEquals<Any?>(9007199254740993L, read("9007199254740993"))
+        assertEquals(1000.0, (read("1e3") as Number).toDouble())
+    }
+
+    @Test
     fun writesRecords() {
         val df = dataFrameOf("name", "x", "tags")("a", 1.5, listOf(1, 2), null, Double.NaN, null)
         val json = df.toJson()

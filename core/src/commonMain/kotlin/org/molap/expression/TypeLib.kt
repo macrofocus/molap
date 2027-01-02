@@ -68,26 +68,32 @@ internal object TypeLib {
 
     /**
      * Whether the value [a] of [left] and [b] of [right] are equal: two nulls, numbers of the same value, values of the same
-     * place in their order, or equal ones if they have none. Those that do not compare, as a number and a text, are not.
+     * place in their order, or equal ones if they have none. Those that do not compare, as a number and a text, are not. Dates,
+     * times and texts as [compareTimes], which fails for a text that is none.
      */
     fun areEqual(left: Expression, a: Any?, right: Expression, b: Any?, schema: Schema): Boolean = when {
         a == null || b == null -> a == null && b == null
         a is String && b is String -> a == b
         a is Number && b is Number -> DefaultLiteralComparator.compare(a, b) == 0
         a !is Comparable<*> || b !is Comparable<*> -> a == b
-        isOpen(left, schema) || isOpen(right, schema) -> RangeOrder.compare(a, b) == 0
-        else -> RangeOrder.natural(a, b)?.let { it == 0 } ?: (a == b)
+        else -> compareTimes(left, a, right, b, schema)?.let { it == 0 } ?: when {
+            isOpen(left, schema) || isOpen(right, schema) -> RangeOrder.compare(a, b) == 0
+            else -> RangeOrder.natural(a, b)?.let { it == 0 } ?: (a == b)
+        }
     }
 
     /**
      * Compares the value [a] of [left] with [b] of [right], as [DefaultLiteralComparator]; fails if they have no order
-     * between them, as a column of numbers and a text, unless one is of a column of no one type, which may hold both.
+     * between them, as a column of numbers and a text, unless one is of a column of no one type, which may hold both. Dates,
+     * times and texts as [compareTimes].
      */
     fun compare(left: Expression, a: Any?, right: Expression, b: Any?, schema: Schema): Int = when {
         a is String && b is String -> a.compareTo(b).sign
         a == null || b == null || (a is Number && b is Number) -> DefaultLiteralComparator.compare(a, b)
-        isOpen(left, schema) || isOpen(right, schema) -> DefaultLiteralComparator.compare(a, b)
-        else -> RangeOrder.natural(a, b)?.sign ?: throw IllegalArgumentException("Incomparable arguments: $a and $b")
+        else -> compareTimes(left, a, right, b, schema) ?: when {
+            isOpen(left, schema) || isOpen(right, schema) -> DefaultLiteralComparator.compare(a, b)
+            else -> RangeOrder.natural(a, b)?.sign ?: throw IllegalArgumentException("Incomparable arguments: $a and $b")
+        }
     }
 
     /** Whether the values of [expression] are of no one type, as those of a column of numbers and texts. */
@@ -102,10 +108,13 @@ internal object TypeLib {
     }
 
     /** The type that the values of all the [expressions] share, those that are NULL left out; null if all are. */
-    fun sharedValueType(expressions: List<Expression>, schema: Schema): KClass<*>? {
+    fun sharedValueType(expressions: List<Expression>, schema: Schema): KClass<*>? = sharedType(expressions.map { valueType(it, schema) })
+
+    /** The type that all of the [types] share, null among them that of a NULL. */
+    fun sharedType(types: List<KClass<*>?>): KClass<*>? {
         var shared: KClass<*>? = null
-        for (e in expressions) {
-            val type = valueType(e, schema) ?: continue
+        for (type in types) {
+            if (type == null) continue
             shared = shared?.let { getSharedType(it, type) } ?: type
         }
         return shared
@@ -116,11 +125,14 @@ internal object TypeLib {
      * out. Numbers are decimals if there is one of no type, which may hold some; anything else is then of no type either, as it is among
      * numbers. Told by the types only, not by the values, which change.
      */
-    fun typeOfValues(expressions: List<Expression>, schema: Schema): KClass<*> {
+    fun typeOfValues(expressions: List<Expression>, schema: Schema): KClass<*> = typeOfValues(expressions.map { valueType(it, schema) })
+
+    /** That of a value picked among some of the [types], null among them that of a NULL. */
+    fun typeOfValues(types: List<KClass<*>?>): KClass<*> {
         var shared: KClass<*>? = null
         var isOpen = false
-        for (e in expressions) {
-            val type = valueType(e, schema) ?: continue
+        for (type in types) {
+            if (type == null) continue
             if (type == Any::class) isOpen = true else shared = shared?.let { getSharedType(it, type) } ?: type
         }
         return if (shared == null) Any::class else if (!isOpen) shared else if (isNumericType(shared)) Double::class else Any::class

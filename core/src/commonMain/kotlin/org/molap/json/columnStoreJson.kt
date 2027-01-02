@@ -72,12 +72,19 @@ private fun value(element: JsonElement): Any? = when (element) {
     is JsonPrimitive -> when {
         element.isString -> element.content
         element.booleanOrNull != null -> element.booleanOrNull
-        element.intOrNull != null -> element.intOrNull
-        element.longOrNull != null -> element.longOrNull
-        else -> element.doubleOrNull ?: element.content
+        else -> whole(element) ?: element.doubleOrNull ?: element.content
     }
     is JsonArray -> element.map { value(it) }
     is JsonObject -> element.mapValues { value(it.value) }
+}
+
+/** The [element] as an Int or a Long, null if it is not one. */
+private fun whole(element: JsonPrimitive): Any? {
+    val long = element.longOrNull ?: return null
+    // kotlinx.serialization does not see every overflow: 18446744073709551623 was 7
+    val text = element.content
+    if ((text.length >= 19 || 'e' in text || 'E' in text) && text.toDoubleOrNull() != long.toDouble()) return null
+    return element.intOrNull ?: long
 }
 
 private fun classOf(values: Array<Any?>): KClass<*> {

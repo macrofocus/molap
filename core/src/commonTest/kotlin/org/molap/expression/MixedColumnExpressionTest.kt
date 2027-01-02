@@ -101,14 +101,19 @@ class MixedColumnExpressionTest {
             "day" to dataColumnOf(LocalDate::class, List(4) { LocalDate(2026, it + 1, 1) }),
         )
         fun rows(expression: String): List<Int> = table.filter(expression).rows().toList()
-        assertEquals(emptyList(), rows("(IF i > 0 THEN day ELSE NULL) IS NOT NULL AND (IF i > 0 THEN day ELSE NULL) < '2026-02-15'"))
+        // a text is compared with a date as one
+        assertEquals(listOf(0, 1), rows("(IF i > 0 THEN day ELSE NULL) IS NOT NULL AND (IF i > 0 THEN day ELSE NULL) < '2026-02-15'"))
         assertEquals(emptyList(), rows("(IF i > 1 THEN NULL ELSE i) BETWEEN 1 AND '3'"))
         assertEquals(listOf(0, 1), rows("(IF i > 0 THEN day ELSE NULL) BETWEEN TO_DATE('2026-01-01') AND TO_DATE('2026-02-01')"))
         // Numbers and texts
         assertEquals(listOf(0, 1), rows("(IF i > 2 THEN 'x' ELSE i) BETWEEN 1 AND 'a'"))
         val sql = SqlContext().register("t", table)
-        for (case in listOf("WHEN i > 0 THEN day ELSE NULL", "WHEN i = 1 THEN NULL ELSE day", "WHEN i = 1 THEN NULL WHEN i > 1 THEN day", "WHEN i > 1 THEN day")) {
-            assertEquals(0, sql.execute("SELECT i FROM t WHERE CASE $case END < '2026-02-15'").rowCount, case)
+        for ((case, expected) in listOf(
+            "WHEN i > 0 THEN day ELSE NULL" to listOf(1, 2), "WHEN i = 1 THEN NULL ELSE day" to listOf(2),
+            "WHEN i = 1 THEN NULL WHEN i > 1 THEN day" to listOf(2), "WHEN i > 1 THEN day" to listOf(2),
+        )) {
+            val result = sql.execute("SELECT i FROM t WHERE CASE $case END < '2026-02-15'")
+            assertEquals(expected, result.rows().map { result.getValueAt(it, "i") }.toList(), case)
         }
     }
 

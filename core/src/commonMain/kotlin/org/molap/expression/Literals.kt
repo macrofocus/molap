@@ -8,6 +8,7 @@
 package org.molap.expression
 
 import kotlin.reflect.KClass
+import kotlin.time.Instant
 
 /**
  * Base class for constant expressions.
@@ -52,6 +53,13 @@ class NumericLiteral private constructor(val value: Number, private val type: KC
  * @author Luc Girardin
  */
 class ObjectLiteral(val value: Any?) : Literal() {
+    /** Where the literal is in the text of the expression. */
+    internal var position = 0
+
+    /** A text as a date or time, null if it is none, in an array: read once. */
+    private var read: Array<Instant?>? = null
+    internal val instant: Instant? get() = (read ?: arrayOf((value as? String)?.let { instantOrNull(it) }).also { read = it })[0]
+
     override fun getType(schema: Schema): KClass<*> = if (value == null) Any::class else value::class
 
     override fun get(tuple: Tuple): Any? = value

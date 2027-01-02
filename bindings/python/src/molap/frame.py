@@ -8,12 +8,18 @@ from __future__ import annotations
 import ctypes
 import datetime as _dt
 import math
+import operator
 import os
+import sys
 import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
-from ._lib import MolapError, check_frame, check_status, encode, lib, string_array, take_string
+from ._lib import MolapError, check_frame, check_status, encode, lib, string_array, take_string, whole
+
+# The borders of a table written as text, for an output that has no character for them
+_BORDERS = "│─┌┐└┘├┤┬┴┼"
+_PLAIN = str.maketrans({**{c: "+" for c in _BORDERS}, "│": "|", "─": "-", "…": "..."})
 
 if TYPE_CHECKING:  # pragma: no cover
     import numpy
@@ -22,6 +28,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 PathLike = Union[str, "os.PathLike[str]"]
 Columns = Union[str, Sequence[str], None]
+# What can take the place of a null (a datetime is a date)
+Fill = Union[bool, int, float, str, _dt.date]
 
 _FLOAT_TYPES = {"f64", "f32"}
 _INT32_TYPES = {"i32", "i16", "i8"}
@@ -32,6 +40,11 @@ _TEMPORAL_TYPES = {"date"} | _DATETIME_TYPES
 _EPOCH_DATE = _dt.date(1970, 1, 1)
 _EPOCH = _dt.datetime(1970, 1, 1)
 _MICROSECOND = _dt.timedelta(microseconds=1)
+
+_I32_MIN, _I32_MAX = -(2**31), 2**31 - 1
+_I64_MIN, _I64_MAX = -(2**63), 2**63 - 1
+# The integers from -2^53 to 2^53 are exact as floats
+_EXACT = 2**53
 
 
 def _days(d: _dt.date) -> int:
@@ -58,12 +71,28 @@ def _names(columns: Union[str, Iterable[str], None], more: Sequence[str] = ()) -
     return out
 
 
+def _some(columns: Columns, what: str) -> List[str]:
+    """Column names, none for ``None``; an empty list is refused, which the library takes for all the columns."""
+    names = _names(columns)
+    if columns is not None and not names:
+        raise MolapError(f"{what} needs at least one column, or None for all")
+    return names
+
+
 def _numpy() -> Any:
     try:
         import numpy
     except ImportError:  # pragma: no cover - numpy is optional
         return None
     return numpy
+
+
+def _rows(n: int, what: str = "number of rows") -> int:
+    """A number of rows for the library, which takes 64 bits (ctypes would drop the others) and none below 0."""
+    n = operator.index(n)
+    if n < 0:
+        raise MolapError(f"A negative {what}: {n}")
+    return min(n, _I64_MAX)
 
 
 def _is_text(source: str) -> bool:
@@ -77,6 +106,10 @@ class DataFrame:
     Every operation returns a new frame and leaves this one as it was; filters, sorts and computed columns are views of
     their source where MOLAP has them, :meth:`collect` makes a copy held in columns. Expressions are in MOLAP's
     language: ``"price > 100 AND city = 'Zurich'"``, ``"units * price"``, ``"IF units >= 5 THEN 'large' ELSE 'small'"``.
+
+    A view goes through all those it is derived from when it is computed: make a chain of several hundred of them (a
+    column added at each turn of a loop) with a :meth:`collect` every hundred or so, as a longer one can exhaust the stack
+    of the process.
     """
 
     __slots__ = ("_handle", "_finalizer", "__weakref__")
@@ -109,13 +142,20 @@ class DataFrame:
         arrays. Integers fit in 32 bits become ``i32``, larger ones ``i64``; a mix of integers and floats ``f64``;
         ``datetime.date`` values a column of type ``date``, ``datetime.datetime`` values one of ``datetime`` (one with
         a time zone taken in UTC), NumPy's ``datetime64`` either by its unit (days or longer: ``date``); anything else
-        its text.
+        its text. NaN is a value among numbers, and a null among values of another type or in an array of objects. A
+        Series of pandas or Polars is taken as :meth:`from_pandas` and :meth:`from_polars` do. Integers beyond 64
+        bits and text with the character NUL are refused.
         """
+        for name, values in data.items():
+            if isinstance(values, (str, bytes)) or getattr(values, "ndim", 1) != 1:
+                raise MolapError(f"Column '{name}' is not given as a list or an array of one dimension")
         lengths = {len(v) for v in data.values()}
         if len(lengths) > 1:
             raise MolapError(f"The columns have different lengths: {sorted(lengths)}")
         rows = lengths.pop() if lengths else 0
-        builder = lib.molap_builder_new(rows)
+        if rows > _I32_MAX:
+            raise MolapError(f"{rows} rows, more than the {_I32_MAX} a frame can have")
+        builder = check_frame(lib.molap_builder_new(rows))
         keep: List[Any] = []
         try:
             for name, values in data.items():
@@ -126,8 +166,9 @@ class DataFrame:
         return cls._wrap(lib.molap_builder_finish(builder))
 
     @classmethod
-    def from_records(cls, rows: Sequence[Mapping[str, Any]]) -> "DataFrame":
+    def from_records(cls, rows: Iterable[Mapping[str, Any]]) -> "DataFrame":
         """A frame of a list of dicts, a row each (the columns those of the first row, then any new ones)."""
+        rows = list(rows)  # read twice
         names: Dict[str, None] = {}
         for r in rows:
             for k in r:
@@ -136,31 +177,18 @@ class DataFrame:
 
     @classmethod
     def from_pandas(cls, df: "pandas.DataFrame") -> "DataFrame":
-        """A frame of a pandas DataFrame (its index left out)."""
-        import pandas as pd
-
+        """A frame of a pandas DataFrame (its index left out), NaN a null."""
         data: Dict[str, Any] = {}
-        for name in df.columns:
-            series = df[name]
-            if series.isna().any():
-                data[str(name)] = [None if pd.isna(v) else v for v in series.tolist()]
-            elif series.dtype.kind in "fiub" or (series.dtype.kind == "M" and getattr(series.dtype, "tz", None) is None):
-                data[str(name)] = series.to_numpy()
-            else:
-                data[str(name)] = series.tolist()
+        for i, name in enumerate(df.columns):  # by position: pandas can have two columns of one name
+            if str(name) in data:
+                raise MolapError(f"Two columns named '{name}'")
+            data[str(name)] = df.iloc[:, i]
         return cls.from_dict(data)
 
     @classmethod
     def from_polars(cls, df: "polars.DataFrame") -> "DataFrame":
         """A frame of a Polars DataFrame."""
-        data: Dict[str, Any] = {}
-        for name in df.columns:
-            series = df[name]
-            if series.dtype.is_numeric() and series.null_count() == 0:
-                data[name] = series.to_numpy()
-            else:
-                data[name] = series.to_list()
-        return cls.from_dict(data)
+        return cls.from_dict({name: df[name] for name in df.columns})
 
     @classmethod
     def read_csv(cls, source: Union[PathLike, bytes], separator: str = ",") -> "DataFrame":
@@ -169,7 +197,7 @@ class DataFrame:
         if len(sep) != 1:
             raise MolapError("The separator must be one ASCII character")
         if isinstance(source, bytes):
-            return cls._wrap(lib.molap_read_csv(source, sep))
+            return cls._wrap(lib.molap_read_csv(whole(source), sep))
         if isinstance(source, str) and _is_text(source):
             return cls._wrap(lib.molap_read_csv(encode(source), sep))
         return cls._wrap(lib.molap_read_csv_file(encode(os.fspath(source)), sep))
@@ -178,10 +206,10 @@ class DataFrame:
     def read_json(cls, source: Union[PathLike, bytes]) -> "DataFrame":
         """A frame of a JSON array of objects: a file, or the text itself (starting with ``[``)."""
         if isinstance(source, bytes):
-            return cls._wrap(lib.molap_read_json(source))
+            return cls._wrap(lib.molap_read_json(whole(source)))
         if isinstance(source, str) and source.lstrip().startswith(("[", "{")):
             return cls._wrap(lib.molap_read_json(encode(source)))
-        return cls._wrap(lib.molap_read_json(Path(source).read_bytes()))
+        return cls._wrap(lib.molap_read_json(whole(Path(source).read_bytes())))
 
     @classmethod
     def read_parquet(cls, source: Union[PathLike, bytes]) -> "DataFrame":
@@ -291,7 +319,8 @@ class DataFrame:
         if not pointer:
             check_frame(None)
         try:
-            raw = ctypes.string_at(pointer, offsets[n])
+            # not string_at, whose size is an int of 32 bits: the text may be of 2 GiB or more
+            raw = ctypes.cast(pointer, ctypes.POINTER(ctypes.c_char))[:offsets[n]]
         finally:
             lib.molap_string_free(pointer)
         o = offsets[:]
@@ -307,7 +336,8 @@ class DataFrame:
     def to_numpy(self, column: str) -> "numpy.ndarray":
         """
         The values of the ``column`` as a NumPy array: ``float64`` (NaN where null), ``int32``/``int64`` (``float64``
-        with NaN if the column has nulls), ``bool`` (``object`` with ``None`` if it has nulls), ``datetime64[D]`` for
+        with NaN if the column has nulls, ``object`` with ``None`` if it also has integers beyond 2^53, which
+        ``float64`` would round), ``bool`` (``object`` with ``None`` if it has nulls), ``datetime64[D]`` for
         dates and ``datetime64[us]`` for date-times (NaT where null), or ``object`` for text.
         """
         return self._numpy(column)[0]
@@ -330,6 +360,8 @@ class DataFrame:
             f = lib.molap_column_i64 if kind == "i64" else lib.molap_column_i32
             check_status(f(self._handle, name, out.ctypes.data, valid.ctypes.data))
             if n and not valid.all():
+                if kind == "i64" and ((out > _EXACT) | (out < -_EXACT)).any():
+                    return np.array(self.column(column), dtype=object), True
                 out = out.astype(np.float64)
                 out[valid == 0] = np.nan
                 return out, True
@@ -371,10 +403,15 @@ class DataFrame:
         return list(zip(*self.to_dict().values()))
 
     def to_pandas(self) -> "pandas.DataFrame":
-        """A pandas DataFrame of the same columns (integers with nulls become floats with NaN)."""
+        """A pandas DataFrame of the same columns (integers with nulls become floats with NaN, or pandas'
+        ``Int64`` if floats would round them)."""
         import pandas as pd
 
-        return pd.DataFrame({n: self.to_numpy(n) for n in self.columns})
+        data: Dict[str, Any] = {}
+        for n, kind in self.schema.items():
+            values = self.to_numpy(n)
+            data[n] = pd.array(values, dtype="Int64") if kind == "i64" and values.dtype == object else values
+        return pd.DataFrame(data)
 
     def to_polars(self) -> "polars.DataFrame":
         """A Polars DataFrame of the same columns, nulls kept as nulls."""
@@ -402,16 +439,16 @@ class DataFrame:
 
     def head(self, n: int = 5) -> "DataFrame":
         """The first ``n`` rows."""
-        return DataFrame._wrap(lib.molap_head(self._handle, n))
+        return DataFrame._wrap(lib.molap_head(self._handle, _rows(n)))
 
     def tail(self, n: int = 5) -> "DataFrame":
         """The last ``n`` rows."""
-        return DataFrame._wrap(lib.molap_tail(self._handle, n))
+        return DataFrame._wrap(lib.molap_tail(self._handle, _rows(n)))
 
     def slice(self, offset: int, length: Optional[int] = None) -> "DataFrame":
         """``length`` rows (all the rest if ``None``) from the row at ``offset``."""
-        if length is None:
-            length = max(0, self.height - offset)
+        offset = _rows(offset, "offset")
+        length = max(0, self.height - offset) if length is None else _rows(length)
         return DataFrame._wrap(lib.molap_slice(self._handle, offset, length))
 
     def filter(self, expression: str) -> "DataFrame":
@@ -430,58 +467,69 @@ class DataFrame:
 
     def unique(self, subset: Columns = None) -> "DataFrame":
         """The rows of distinct values of the ``subset`` columns (of all if ``None``), the first of each."""
-        array, count = string_array(_names(subset))
+        array, count = string_array(_some(subset, "unique"))
         return DataFrame._wrap(lib.molap_unique(self._handle, array, count))
 
     def drop_nulls(self, subset: Columns = None) -> "DataFrame":
         """The rows without a null in the ``subset`` columns (in any if ``None``); NaN is not a null."""
-        array, count = string_array(_names(subset))
+        names = _names(subset)
+        if subset is not None and not names:  # no column: for the library, all of them
+            return self
+        array, count = string_array(names)
         return DataFrame._wrap(lib.molap_drop_nulls(self._handle, array, count))
 
     def fill_null(
         self,
-        value: Union[bool, int, float, str, Mapping[str, Union[bool, int, float, str]]],
+        value: Union[Fill, Mapping[str, Fill]],
         subset: Columns = None,
     ) -> "DataFrame":
         """
         The nulls replaced by ``value``: in the ``subset`` columns, else in every column of its kind (numbers in the
-        numeric columns, booleans in the boolean columns, text in the text columns); a dict gives a value per column.
-        A number takes the type of its column: ``2.0`` fills an integer column with 2, ``2.5`` raises a MolapError.
+        numeric columns, booleans in the boolean columns, text in the text columns, a ``datetime.date`` in those of
+        type ``date``, a ``datetime.datetime`` in those of type ``datetime``); a dict gives a value per column, without
+        a ``subset``. A number takes the type of its column: ``2.0`` fills an integer column with 2, ``2.5`` raises a
+        MolapError. A date-time with a time zone is taken in UTC, as by :meth:`from_dict`.
         """
         if isinstance(value, Mapping):
+            if subset is not None:
+                raise MolapError("fill_null takes a dict of a value per column, or a value and a subset, not both")
             fills = dict(value)
         else:
+            value = _plain(value)
             names = _names(subset)
-            if not names:
+            if subset is None:
                 if isinstance(value, bool):
                     kinds = {"bool"}
                 elif isinstance(value, str):
                     kinds = {"str"}
-                else:
+                elif isinstance(value, _dt.datetime):  # before date: a datetime is a date in Python
+                    kinds = {"datetime"}
+                elif isinstance(value, _dt.date):
+                    kinds = {"date"}
+                elif isinstance(value, (int, float)):
                     kinds = _FLOAT_TYPES | _INT_TYPES
+                else:
+                    raise _no_fill(value)
                 names = [n for n, t in self.schema.items() if t in kinds]
             fills = {n: value for n in names}
         frame = self
         for name, v in fills.items():
             key = encode(name)
+            v = _plain(v)
             if isinstance(v, bool):  # before int: a bool is an int in Python
                 handle = lib.molap_fill_null_bool(frame._handle, key, 1 if v else 0)
-            elif isinstance(v, int):
+            elif isinstance(v, int) and _I64_MIN <= v <= _I64_MAX:
                 handle = lib.molap_fill_null_i64(frame._handle, key, v)
-            elif isinstance(v, float):
-                handle = lib.molap_fill_null_f64(frame._handle, key, v)
+            elif isinstance(v, (int, float)):  # an integer beyond 64 bits fits a column of floats only
+                handle = lib.molap_fill_null_f64(frame._handle, key, float(v))
             elif isinstance(v, str):
                 handle = lib.molap_fill_null_str(frame._handle, key, encode(v))
+            elif isinstance(v, _dt.datetime):
+                handle = lib.molap_fill_null_datetime(frame._handle, key, _micros(v))
+            elif isinstance(v, _dt.date):
+                handle = lib.molap_fill_null_date(frame._handle, key, _days(v))
             else:
-                np = _numpy()
-                if np is not None and isinstance(v, np.bool_):
-                    handle = lib.molap_fill_null_bool(frame._handle, key, 1 if v else 0)
-                elif np is not None and isinstance(v, np.integer):
-                    handle = lib.molap_fill_null_i64(frame._handle, key, int(v))
-                elif np is not None and isinstance(v, np.floating):
-                    handle = lib.molap_fill_null_f64(frame._handle, key, float(v))
-                else:
-                    raise MolapError(f"fill_null takes a bool, a number or a str, not {type(v).__name__}")
+                raise _no_fill(v)
             frame = DataFrame._wrap(handle)
         return frame
 
@@ -498,9 +546,20 @@ class DataFrame:
         return DataFrame._wrap(lib.molap_drop(self._handle, array, count))
 
     def rename(self, mapping: Mapping[str, str]) -> "DataFrame":
-        """The columns renamed, ``{"old": "new"}``."""
+        """The columns renamed, ``{"old": "new"}``, all at once: two can swap their names."""
+        # checked first: an error of a later step would show the names of the steps before it
+        for old in mapping:
+            self.dtype(old)
+        names = [mapping.get(n, n) for n in self.columns]
+        if len(set(names)) < len(names):
+            twice = next(n for n in names if names.count(n) > 1)
+            raise MolapError(f"rename gives the name '{twice}' to two columns")
         frame = self
-        for old, new in mapping.items():
+        steps = list(mapping.items())
+        if not set(mapping).isdisjoint(mapping.values()):  # through names that no column has
+            steps = [(old, f"\x01{i}") for i, old in enumerate(mapping)]
+            steps += [(f"\x01{i}", new) for i, new in enumerate(mapping.values())]
+        for old, new in steps:
             frame = DataFrame._wrap(lib.molap_rename(frame._handle, encode(old), encode(new)))
         return frame
 
@@ -581,7 +640,7 @@ class DataFrame:
     ) -> "DataFrame":
         """The ``value_vars`` (all but ``id_vars`` if ``None``) gathered into ``variable_name`` and ``value_name``."""
         ids, id_count = string_array(_names(id_vars))
-        values, value_count = string_array(_names(value_vars))
+        values, value_count = string_array(_some(value_vars, "melt"))
         return DataFrame._wrap(
             lib.molap_melt(self._handle, ids, id_count, values, value_count, encode(variable_name), encode(value_name))
         )
@@ -607,6 +666,10 @@ class DataFrame:
 
     def __deepcopy__(self, memo: Dict[int, Any]) -> "DataFrame":
         return self.clone()
+
+    def __reduce__(self) -> Any:
+        # the handle is an address, of this process and for as long as this object lives
+        raise TypeError("A molap.DataFrame cannot be pickled: send the bytes of to_parquet(), or to_dict()")
 
     # ---- SQL ---------------------------------------------------------------------------------------------------------
 
@@ -652,19 +715,26 @@ class DataFrame:
 
     def to_text(self, max_rows: int = 10) -> str:
         """The frame as a table of text, at most ``max_rows`` rows."""
-        return take_string(lib.molap_to_text(self._handle, max_rows))
+        return take_string(lib.molap_to_text(self._handle, min(_rows(max_rows), _I32_MAX)))
 
     def __repr__(self) -> str:
         return self.to_text()
 
     def __str__(self) -> str:
-        return self.to_text()
+        text = self.to_text()
+        # Python on Windows writes to a file or a pipe in the code page of the system, without those characters: print
+        # would fail
+        try:
+            _BORDERS.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+        except (UnicodeEncodeError, LookupError):
+            text = text.translate(_PLAIN)
+        return text
 
     def __eq__(self, other: object) -> bool:
-        """Equal if the same columns, types and values (NaN equal to NaN)."""
+        """Equal if the same columns in the same order, types and values (NaN equal to NaN)."""
         if not isinstance(other, DataFrame):
             return NotImplemented
-        if self.schema != other.schema or self.height != other.height:
+        if list(self.schema.items()) != list(other.schema.items()) or self.height != other.height:
             return False
         for name in self.columns:
             a, b = self.column(name), other.column(name)
@@ -726,16 +796,98 @@ def concat(frames: Sequence[DataFrame]) -> DataFrame:
 
 # ---- building columns ------------------------------------------------------------------------------------------------
 
-_I32_MIN, _I32_MAX = -(2**31), 2**31 - 1
+
+def _no_fill(v: Any) -> MolapError:
+    return MolapError(f"fill_null takes a bool, a number, a str, a date or a datetime, not {type(v).__name__}")
+
+
+def _plain(v: Any) -> Any:
+    """A scalar of NumPy or pandas as the value of Python it stands for, ``None`` for their nulls; others as they are."""
+    np, pd = _numpy(), sys.modules.get("pandas")
+    if pd is not None and (v is pd.NA or v is pd.NaT) or np is not None and v is np.ma.masked:
+        return None
+    if np is None or not isinstance(v, np.generic):
+        return v
+    if isinstance(v, np.datetime64):
+        days = _unit(v.dtype, np) in _DAY_UNITS
+        d = v.astype("datetime64[D]" if days else "datetime64[us]").item()
+        if isinstance(d, int):  # what NumPy gives beyond the years of Python
+            raise MolapError(f"The date {v} is not of the years 1 to 9999")
+        return d
+    if isinstance(v, np.timedelta64):  # an integer for NumPy; as text, with its unit where timedelta has it not
+        d = v.item()
+        return str(v) if isinstance(d, int) else d
+    if isinstance(v, np.floating):
+        return float(v)
+    return v.item() if isinstance(v, (np.bool_, np.integer)) else v
+
+
+_DAY_UNITS = ("Y", "M", "W", "D")
+_PLAIN_TYPES = {type(None), bool, int, float, str, _dt.date, _dt.datetime}
+
+
+def _unit(dtype: Any, np: Any) -> str:
+    return np.datetime_data(dtype)[0]
+
+
+def _values(values: Any, np: Any) -> Any:
+    """
+    The values of a column as a list or a NumPy array: of a Series of pandas or Polars, an array masked where it is
+    null if of numbers, booleans or date-times, so that the column has its type even if all are null.
+    """
+    pd, pl = sys.modules.get("pandas"), sys.modules.get("polars")
+    if pd is not None and isinstance(values, (pd.Series, pd.Index, pd.api.extensions.ExtensionArray)):
+        series = pd.Series(values)
+        kind = series.dtype.kind
+        nulls = np.asarray(series.isna(), dtype=bool)
+        if kind in "fiub":
+            filled = series.fillna(False if kind == "b" else 0) if nulls.any() else series
+            # the type is given for those of pandas with nulls: before pandas 2.2 they give an array of objects
+            return np.ma.array(filled.to_numpy(dtype=getattr(series.dtype, "numpy_dtype", None)), mask=nulls)
+        if kind == "M":
+            arrow = getattr(series.dtype, "pyarrow_dtype", None)  # a date or a timestamp of Arrow, else NumPy's
+            if arrow is not None and not hasattr(arrow, "tz"):
+                return np.array([None if null else v for v, null in zip(series.tolist(), nulls)], dtype="datetime64[D]")
+            if arrow is not None:  # by Arrow, in UTC: pandas 2.0 fails on a null
+                return series.array.__arrow_array__().to_numpy()
+            if getattr(series.dtype, "tz", None) is not None:
+                series = series.dt.tz_convert("UTC").dt.tz_localize(None)
+            return series.to_numpy()
+        return [None if null else v for v, null in zip(series.tolist(), nulls)]
+    if pl is not None and isinstance(values, pl.Series):
+        if np is None:  # pragma: no cover
+            return values.to_list()
+        dtype = values.dtype
+        if dtype.is_integer() or dtype.is_float() or dtype == pl.Boolean:
+            if str(dtype) in ("Int128", "UInt128"):  # by name: older versions of Polars have not both
+                values = values.cast(pl.Int64)
+            filled = values.fill_null(False if dtype == pl.Boolean else 0)
+            return np.ma.array(filled.to_numpy(), mask=values.is_null().to_numpy())
+        if dtype == pl.Datetime and dtype.time_zone is not None:
+            values = values.dt.convert_time_zone("UTC").dt.replace_time_zone(None)
+        return values.to_numpy() if dtype in (pl.Date, pl.Datetime) else values.to_list()
+    if np is not None and isinstance(values, np.ndarray):
+        return values
+    if hasattr(values, "to_pylist"):  # an array of Arrow
+        return values.to_pylist()
+    if np is not None and hasattr(values, "__array__"):
+        return np.asarray(values)
+    return list(values)
 
 
 def _add_column(builder: int, name: str, values: Any, rows: int, keep: List[Any]) -> None:
     np = _numpy()
     key = encode(name)
+    values = _values(values, np)
     if np is not None and isinstance(values, np.ndarray):
-        _add_numpy(builder, key, values, rows, keep, np)
+        _add_numpy(builder, name, values, rows, keep, np)
         return
-    values = list(values)
+    types = set(map(type, values))
+    if not types <= _PLAIN_TYPES:
+        values = [_plain(v) for v in values]
+        types = set(map(type, values))
+    if float in types and not types <= {type(None), int, float}:  # NaN among values of another type: a null
+        values = [None if isinstance(v, float) and math.isnan(v) else v for v in values]
     present = [v for v in values if v is not None]
     nulls = len(present) != len(values)
     validity = (ctypes.c_uint8 * rows)(*[0 if v is None else 1 for v in values]) if nulls else None
@@ -745,11 +897,13 @@ def _add_column(builder: int, name: str, values: Any, rows: int, keep: List[Any]
         keep.append(data)
         check_status(lib.molap_builder_add_bool(builder, key, data, validity))
     elif present and all(isinstance(v, int) and not isinstance(v, bool) for v in present):
-        if all(_I32_MIN <= v <= _I32_MAX for v in present):
+        low, high = min(present), max(present)
+        if _I32_MIN <= low and high <= _I32_MAX:
             data = (ctypes.c_int32 * rows)(*[0 if v is None else v for v in values])
             keep.append(data)
             check_status(lib.molap_builder_add_i32(builder, key, data, validity))
         else:
+            _check_i64(name, low, high)
             data = (ctypes.c_int64 * rows)(*[0 if v is None else v for v in values])
             keep.append(data)
             check_status(lib.molap_builder_add_i64(builder, key, data, validity))
@@ -771,55 +925,65 @@ def _add_column(builder: int, name: str, values: Any, rows: int, keep: List[Any]
         check_status(lib.molap_builder_add_str(builder, key, texts))
 
 
+def _check_i64(name: str, low: int, high: int) -> None:
+    """ctypes and NumPy would keep the low 64 bits."""
+    if low < _I64_MIN or high > _I64_MAX:
+        raise MolapError(f"Column '{name}' has the integer {low if low < _I64_MIN else high}, which does not fit in 64 bits")
+
+
 def _text(v: Any) -> str:
     if isinstance(v, (_dt.date, _dt.datetime, _dt.time)):
         return v.isoformat()
+    if isinstance(v, bytes):
+        return v.decode("utf-8")
     return str(v)
 
 
-def _add_numpy(builder: int, key: bytes, values: Any, rows: int, keep: List[Any], np: Any) -> None:
+def _add_numpy(builder: int, name: str, values: Any, rows: int, keep: List[Any], np: Any) -> None:
     kind = values.dtype.kind
-    if kind == "f":
-        data = np.ascontiguousarray(values, dtype=np.float64)
-        keep.append(data)
-        check_status(lib.molap_builder_add_f64(builder, key, data.ctypes.data, None))
-    elif kind in "iu":
-        if values.dtype.itemsize <= 4 and not (kind == "u" and values.dtype.itemsize == 4):
-            data = np.ascontiguousarray(values, dtype=np.int32)
-            keep.append(data)
-            check_status(lib.molap_builder_add_i32(builder, key, data.ctypes.data, None))
-        else:
-            data = np.ascontiguousarray(values, dtype=np.int64)
-            keep.append(data)
-            check_status(lib.molap_builder_add_i64(builder, key, data.ctypes.data, None))
-    elif kind == "b":
-        data = np.ascontiguousarray(values, dtype=np.uint8)
-        keep.append(data)
-        check_status(lib.molap_builder_add_bool(builder, key, data.ctypes.data, None))
-    elif kind == "M":
-        unit = np.datetime_data(values.dtype)[0]
-        nat = np.isnat(values)
-        validity = None
-        if nat.any():
-            validity = np.ascontiguousarray(~nat, dtype=np.uint8)
-            keep.append(validity)
-        if unit in ("Y", "M", "W", "D"):
-            data = np.ascontiguousarray(values.astype("datetime64[D]").view(np.int64), dtype=np.int32)
-            add = lib.molap_builder_add_date
-        else:
-            data = np.ascontiguousarray(values.astype("datetime64[us]").view(np.int64))
-            add = lib.molap_builder_add_datetime
-        if validity is not None:
-            data[nat] = 0
-        keep.append(data)
-        check_status(add(builder, key, data.ctypes.data, None if validity is None else validity.ctypes.data))
-    elif kind == "O":  # Python objects (dates, text…), NaN a null
-        items = [None if isinstance(v, float) and math.isnan(v) else v for v in values.tolist()]
-        _add_column(builder, key.decode("utf-8"), items, rows, keep)
-    else:
+    if kind not in "fiubM":  # text, Python objects, of which NaN is a null, and the types without a column of theirs
         items = values.tolist()
-        texts = (ctypes.c_char_p * rows)(
-            *[None if v is None or (isinstance(v, float) and math.isnan(v)) else encode(_text(v)) for v in items]
-        )
-        keep.append(texts)
-        check_status(lib.molap_builder_add_str(builder, key, texts))
+        if kind == "m":  # NumPy gives the number alone for the units that timedelta has not
+            items = [str(v) if isinstance(t, int) else t for v, t in zip(values, items)]
+        _add_column(builder, name, [None if isinstance(v, float) and math.isnan(v) else v for v in items], rows, keep)
+        return
+    key = encode(name)
+    nulls = np.zeros(rows, dtype=bool)
+    if isinstance(values, np.ma.MaskedArray):
+        nulls, values = np.ma.getmaskarray(values), values.data
+    if kind == "M":
+        nulls = nulls | np.isnat(values)
+    if nulls.any():
+        # a copy: what is under a null (NaT, or anything under a mask) is not to be converted
+        values = values.copy()
+        values[nulls] = np.zeros(1, dtype=np.int64).astype(values.dtype)[0]
+    if kind == "f":
+        add, data = lib.molap_builder_add_f64, values.astype(np.float64)
+    elif kind == "b":
+        add, data = lib.molap_builder_add_bool, values.astype(np.uint8)
+    elif kind != "M":
+        if values.dtype.itemsize < 4 or values.dtype.itemsize == 4 and kind == "i":
+            add, data = lib.molap_builder_add_i32, values.astype(np.int32)
+        else:
+            if kind == "u" and rows:
+                _check_i64(name, 0, int(values.max()))
+            add, data = lib.molap_builder_add_i64, values.astype(np.int64)
+    else:
+        unit = _unit(values.dtype, np)
+        # the years 1 to 9999, as Python has them (NumPy does not tell when microseconds do not fit in 64 bits); the
+        # units below the microsecond have fewer
+        if rows and unit in _DAY_UNITS + ("h", "m", "s", "ms", "us"):
+            first, end = np.array(["0001-01-01", "10000-01-01"], dtype="datetime64[D]").astype(values.dtype)
+            if values.min() < first or values.max() >= end:
+                raise MolapError(f"Column '{name}' has a date that is not of the years 1 to 9999")
+        days = unit in _DAY_UNITS
+        add = lib.molap_builder_add_date if days else lib.molap_builder_add_datetime
+        if values.dtype == np.dtype("datetime64[ns]"):  # NumPy's own conversion wraps round at pandas' Timestamp.min
+            data = values.astype("datetime64[ns]").view(np.int64) // 1000
+        else:
+            data = values.astype("datetime64[D]" if days else "datetime64[us]").view(np.int64)
+        data = data.astype(np.int32 if days else np.int64)
+    data = np.ascontiguousarray(data)
+    validity = np.ascontiguousarray(~nulls, dtype=np.uint8) if nulls.any() else None
+    keep += [data, validity]
+    check_status(add(builder, key, data.ctypes.data, None if validity is None else validity.ctypes.data))

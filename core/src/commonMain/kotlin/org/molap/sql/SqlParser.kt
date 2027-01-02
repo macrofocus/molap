@@ -164,6 +164,12 @@ internal class SqlParser(private val query: String, private val tokens: List<Sql
 
     fun parseStatement(): Query {
         if (current.type == SqlTokenType.EOF) error("Empty query")
+        // the parser and the translation call themselves for each: an error rather than an overflow of the stack
+        var depth = 0
+        for (t in tokens) {
+            if (t.isSymbol("(") && ++depth > MAXIMUM_DEPTH) error("Nested more than $MAXIMUM_DEPTH levels deep", t)
+            if (t.isSymbol(")")) depth--
+        }
         val q = query()
         while (acceptSymbol(";")) continue
         if (current.type != SqlTokenType.EOF) {
@@ -488,6 +494,9 @@ internal class SqlParser(private val query: String, private val tokens: List<Sql
     }
 
     companion object {
+        /** The levels of parentheses, as in an expression. */
+        const val MAXIMUM_DEPTH = 200
+
         /** Words that end an expression at its level (the clauses of a statement). */
         val STOP_WORDS = setOf(
             "FROM", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "UNION", "EXCEPT", "MINUS", "INTERSECT", "AS",

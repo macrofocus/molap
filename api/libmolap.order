@@ -8,8 +8,6 @@
 # 2026-12-23). So types of the standard library, 32 bytes each, come before the block, none to three of them, for the
 # flag to be in the last 48 bytes of its line. The build checks it, and says how many are needed (add
 # _ktypew:kotlin.reflect.KFunction1, or take the last away).
-_ktypew:kotlin.reflect.KFunction0
-_ktypew:kotlin.reflect.KFunction1
 __MergedGlobals.2
 # After an upgrade of Kotlin, time Read CSV through a binding again (benchmark/languages). Linked statically into a
 # program (libmolap.a), the program's linker places them: give it this file too (-order_file, and

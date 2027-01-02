@@ -93,12 +93,30 @@ The npm package `+@macrofocus/molap+`, compiled from the same Kotlin, with TypeS
 <<javascript>> and <<typescript>>.
 --
 
-.Python and the others
+.Python
 --
-A Python binding over MOLAP's C library, built from the repository and not yet on PyPI: see <<python>>. C&#35;,
-Dart, Elixir and Swift have bindings over the same library, each in its chapter of <<part-languages>>. That of R is
-installed from GitHub (`+remotes::install_github("macrofocus/molap", subdir = "bindings/r")+`), see
-<<r>>; that of Rust is on crates.io (`+cargo add molap+`), see <<rust>>.
+The package `+molap+` of PyPI, over MOLAP's C library, which it carries (`+pip install molap+`): see <<python>>.
+--
+
+.C#
+--
+The package `+Molap+` of NuGet, over the same library (`+dotnet add package Molap+`): see <<csharp>>.
+--
+
+.Rust
+--
+The crate `+molap+` of crates.io, over the same library (`+cargo add molap+`): see <<rust>>.
+--
+
+.R
+--
+The package `+molap+`, installed from GitHub (`+remotes::install_github("macrofocus/molap", subdir = "bindings/r")+`): see <<r>>.
+--
+
+.The others
+--
+Dart, Elixir and Swift have bindings over the same library, built from the repository and not on their registries
+yet, each in its chapter of <<part-languages>>.
 --
 ====
 

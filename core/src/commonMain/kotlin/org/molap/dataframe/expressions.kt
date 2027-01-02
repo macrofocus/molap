@@ -11,6 +11,7 @@ import org.molap.expression.Expression
 import org.molap.expression.ExpressionParser
 import org.molap.expression.ExpressionVisitor
 import org.molap.expression.VectorizedExpression
+import org.molap.expression.checkTimes
 
 /**
  * The rows for which the [expression] (in the language of [ExpressionParser], e.g. `price > 100 AND city = 'Zurich'`)
@@ -18,7 +19,7 @@ import org.molap.expression.VectorizedExpression
  * ([VectorizedExpression]); a row for which the expression cannot be evaluated (a null in a comparison of numbers) is
  * left out.
  *
- * @throws org.molap.expression.ParseException if the expression does not parse
+ * @throws org.molap.expression.ParseException if the expression does not parse, or compares dates or times with a text that is none
  * @throws IllegalArgumentException if it names a column the data frame does not have
  */
 fun <R, C, V> DataFrame<R, C, V>.filter(expression: String): DataFrame<R, C, V> {
@@ -31,7 +32,7 @@ fun <R, C, V> DataFrame<R, C, V>.filter(expression: String): DataFrame<R, C, V> 
  * `price * quantity` or `IF quantity > 10 THEN 'bulk' ELSE 'retail'`): a view, the column computed on whole columns
  * at once when first read and again after a change. Null where the expression cannot be evaluated for a row.
  *
- * @throws org.molap.expression.ParseException if the expression does not parse
+ * @throws org.molap.expression.ParseException if the expression does not parse, or compares dates or times with a text that is none
  * @throws IllegalArgumentException if it names a column the data frame does not have
  */
 fun <R, C> DataFrame<R, C, *>.add(column: C, expression: String): DataFrame<R, C, Any?> {
@@ -43,7 +44,7 @@ fun <R, C> DataFrame<R, C, *>.add(column: C, expression: String): DataFrame<R, C
 /** The values of the [expression] for every row, as a column (see [add]). */
 fun <R, C> DataFrame<R, C, *>.evaluate(expression: String): DataColumn<*> = VectorizedExpression.of(this, parseOn(this, expression)).column()
 
-/** The [expression] parsed, its columns checked against those of the [frame]. */
+/** The [expression] parsed, its columns and the texts compared with dates checked against those of the [frame]. */
 private fun parseOn(frame: DataFrame<*, *, *>, expression: String): Expression {
     val parsed = ExpressionParser.parse(expression)
     val schema = DataFrameSchema(frame)
@@ -57,6 +58,7 @@ private fun parseOn(frame: DataFrame<*, *, *>, expression: String): Expression {
         "Unknown column${if (unknown.size > 1) "s" else ""} ${unknown.distinct().joinToString { "'$it'" }} in \"$expression\"; the columns are ${frame.columns().joinToString { "'$it'" }}" +
             quotingHint(unknown, frame.columns().map { it.toString() })
     }
+    checkTimes(parsed, expression, schema)
     return parsed
 }
 

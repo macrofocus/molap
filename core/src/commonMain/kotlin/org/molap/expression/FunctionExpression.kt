@@ -160,6 +160,7 @@ object FunctionTable {
         registerBuiltInFunctions()
         registerMoreFunctions()
         registerLogicFunctions()
+        registerTimeFunctions()
     }
 
     /** The (upper case) names of all registered functions. */

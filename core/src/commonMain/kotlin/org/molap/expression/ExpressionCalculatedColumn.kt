@@ -20,7 +20,8 @@ import kotlin.reflect.KClass
  *
  * The column class is inferred from the expression. A value is null when the expression cannot be evaluated for a
  * row (e.g. null or mistyped inputs). An expression that does not parse yields null values and a column class of
- * `Any::class`; the error is available from [parseError].
+ * `Any::class`; the error is available from [parseError]. A text that is no date or time, compared with dates or times of the data
+ * frame, is an error too, known once the column was read from it: the value is null where a row needs the comparison.
  *
  * @author Luc Girardin
  */
@@ -35,9 +36,15 @@ class ExpressionCalculatedColumn<R, C, V>(key: C, expressionString: String) : Wr
     var expression: Expression? = null
         private set
 
-    /** The error raised when parsing [expressionString], or null if it parsed successfully. */
-    var parseError: ParseException? = null
-        private set
+    private var syntaxError: ParseException? = null
+
+    /** The error raised when parsing [expressionString], or by a text of it that is no date or time on the columns of the data frame; null if none. */
+    val parseError: ParseException?
+        get() = syntaxError ?: expression?.let { e ->
+            // worked out when asked, not kept: the columns may change
+            val s = schema?.schema ?: return null
+            try { checkTimes(e, expressionString, s); null } catch (error: ParseException) { error }
+        }
 
     /** The expression source; setting it re-parses the expression. */
     var expressionString: String = expressionString
@@ -46,7 +53,10 @@ class ExpressionCalculatedColumn<R, C, V>(key: C, expressionString: String) : Wr
             parse()
         }
 
-    private var schema: DataFrameSchema<R, C, V>? = null
+    /** The [schema] of the data frame last read, as it was after so many [changes]. */
+    private class Known<R, C, V>(val schema: DataFrameSchema<R, C, V>, val changes: Int)
+
+    private var schema: Known<R, C, V>? = null
 
     init {
         parse()
@@ -55,23 +65,26 @@ class ExpressionCalculatedColumn<R, C, V>(key: C, expressionString: String) : Wr
     private fun parse() {
         try {
             expression = ExpressionParser.parse(expressionString)
-            parseError = null
+            syntaxError = null
         } catch (e: ParseException) {
             expression = null
-            parseError = e
+            syntaxError = e
         }
     }
 
     private fun schemaFor(dataFrame: WrappedDataFrame<R, C, V>): DataFrameSchema<R, C, V> {
         val s = schema
-        if (s != null && s.dataFrame === dataFrame) return s
-        return DataFrameSchema(dataFrame).also { schema = it }
+        // functions keep types of a schema, which change with the data frame
+        if (s != null && s.schema.dataFrame === dataFrame && s.changes == dataFrame.changes) return s.schema
+        return newSchema(dataFrame)
     }
+
+    private fun newSchema(dataFrame: WrappedDataFrame<R, C, V>) = DataFrameSchema(dataFrame).also { schema = Known(it, dataFrame.changes) }
 
     override fun getType(dataFrame: WrappedDataFrame<R, C, V>): KClass<*> {
         val e = expression ?: return Any::class
         // column classes are requested after structural changes: start from a fresh schema
-        val s = DataFrameSchema(dataFrame).also { schema = it }
+        val s = newSchema(dataFrame)
         return try {
             e.getType(s)
         } catch (t: Throwable) {

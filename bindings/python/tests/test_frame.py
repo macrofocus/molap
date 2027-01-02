@@ -199,6 +199,21 @@ def test_output(sales: molap.DataFrame, tmp_path: Path) -> None:
     assert molap.read_parquet(data) == sales
     assert "shape: (5, 4)" in repr(sales)
     assert "Zurich" in str(sales)
+    assert "│ Zurich" in str(sales) or "| Zurich" in str(sales)
+
+
+def test_prints_where_the_output_has_no_borders(sales: molap.DataFrame) -> None:
+    """As on Windows into a file, in the code page of the system."""
+    import os
+    import subprocess
+    import sys
+
+    code = "import molap; print(molap.read_csv('city,n\\nZürich,1\\n'))"
+    for encoding, border in (("cp1252", "| Zürich"), ("utf-8", "│ Zürich")):
+        env = {**os.environ, "PYTHONIOENCODING": encoding}
+        done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True)
+        assert done.returncode == 0, done.stderr
+        assert border in done.stdout.decode(encoding)
 
 
 def test_errors(sales: molap.DataFrame) -> None:
@@ -265,6 +280,37 @@ def test_fill_null_by_type() -> None:
     assert df.fill_null(np.bool_(True), subset="c")["c"] == [True, True]
     with pytest.raises(molap.MolapError, match="fill_null takes"):
         df.fill_null(object(), subset="a")
+    with pytest.raises(molap.MolapError, match="fill_null takes"):
+        df.select("s").fill_null(None)  # type: ignore[arg-type]
+    for subset in ("b", ["a", "b"], []):  # it was ignored
+        with pytest.raises(molap.MolapError, match="not both"):
+            df.fill_null({"a": 1}, subset=subset)
+
+
+def test_fill_null_dates() -> None:
+    import datetime as dt
+
+    day, at = dt.date(1969, 12, 30), dt.datetime(2026, 3, 1, 8, 30, 0, 123456)
+    df = molap.from_dict({"d": [day, None], "t": [None, at], "n": [None, 1]})
+    last, before = dt.date(9999, 12, 31), dt.datetime(1, 1, 1, 0, 0, 0, 1)
+    # a date fills the dates, a date-time the date-times
+    assert df.fill_null(last).to_dict() == {"d": [day, last], "t": [None, at], "n": [None, 1]}
+    assert df.fill_null(before).to_dict() == {"d": [day, None], "t": [before, at], "n": [None, 1]}
+    both = df.fill_null({"d": last, "t": before})
+    assert both.dtypes == df.dtypes and both.to_dict() == {"d": [day, last], "t": [before, at], "n": [None, 1]}
+    aware = dt.datetime(2026, 1, 1, 0, 30, tzinfo=dt.timezone(dt.timedelta(hours=1)))
+    assert df.fill_null(aware, subset="t")["t"] == molap.from_dict({"t": [aware, at]})["t"]
+    assert df.fill_null(aware)["t"][0] == dt.datetime(2025, 12, 31, 23, 30)
+    for value, column in ((day, "t"), (at, "d"), (day, "n"), (1, "d")):
+        with pytest.raises(molap.MolapError, match=f"'{column}' holds"):
+            df.fill_null(value, subset=column)
+    np = pytest.importorskip("numpy")
+    assert df.fill_null(np.datetime64("2026-01-02"))["d"] == [day, dt.date(2026, 1, 2)]
+    assert df.fill_null(np.datetime64("2026-01-02T03:04"))["t"] == [dt.datetime(2026, 1, 2, 3, 4), at]
+    pd = pytest.importorskip("pandas")
+    assert df.fill_null(pd.Timestamp("2026-01-02 03:04", tz="Europe/Zurich"))["t"] == [dt.datetime(2026, 1, 2, 2, 4), at]
+    with pytest.raises(molap.MolapError, match="fill_null takes"):
+        df.fill_null(pd.NaT, subset="t")
 
 
 def test_dates() -> None:
@@ -389,3 +435,302 @@ def test_builder_released_on_error() -> None:
         with pytest.raises(ValueError):
             molap.from_dict({"a": [1, 2], "b": ["x", Unprintable()]})
     assert molap.from_dict({"a": [1, 2]}).height == 2
+
+
+def test_integers_beyond_64_bits() -> None:
+    assert molap.version().startswith(molap.__version__)
+    edges = [-(2**63), 2**63 - 1, None]
+    assert molap.from_dict({"a": edges})["a"] == edges
+    assert molap.from_dict({"a": [2**31 - 1]}).dtypes == ["i32"] and molap.from_dict({"a": [2**31]})["a"] == [2**31]
+    for large in (2**63, 2**64, -(2**63) - 1):  # they were the low 64 bits
+        with pytest.raises(molap.MolapError, match="64 bits"):
+            molap.from_dict({"a": [1, large]})
+    df = molap.from_dict({"i": [1, None], "f": [0.5, None]})
+    with pytest.raises(molap.MolapError, match="whole number"):
+        df.fill_null(2**64 + 7, subset="i")
+    assert df.fill_null(2**64, subset="f")["f"] == [0.5, 2.0**64]
+
+
+def test_character_nul(sales: molap.DataFrame, tmp_path: Path) -> None:
+    """The library ends a text at a NUL: the rest was left out, of an expression as of a path."""
+    for call in (
+        lambda: molap.from_dict({"a": ["x\0y"]}),
+        lambda: molap.from_dict({"x\0y": [1]}),
+        lambda: molap.read_csv(b"a\nx\0y\nz\n"),
+        lambda: molap.read_csv("a,b\n1,2\n", separator="\0"),
+        lambda: sales.filter("price > 1\0 AND price > 2"),
+        lambda: sales.rename({"city": "x\0y"}),
+        lambda: sales.write_csv(str(tmp_path / "x.csv") + "\0y"),
+    ):
+        with pytest.raises(molap.MolapError, match="character NUL"):
+            call()
+    assert list(tmp_path.iterdir()) == []
+    assert molap.read_json('[{"a": "x\\u0000y"}]')["a"] == ["x\0y"]  # a text that has one is read whole
+    with pytest.raises(UnicodeEncodeError):
+        molap.from_dict({"a": ["\ud800"]})
+    with pytest.raises(TypeError, match="NoneType"):
+        sales.select([None])  # type: ignore[list-item]
+
+
+def test_numbers_of_rows(sales: molap.DataFrame) -> None:
+    for n in (2**31, 2**32, 2**64, 2**64 + 1):
+        assert sales.head(n).height == sales.tail(n).height == sales.slice(0, n).height == 5
+        assert sales.slice(n).height == sales.slice(n, 1).height == 0
+        assert sales.to_text(n) == sales.to_text(5)
+    for call in (sales.head, sales.tail, sales.slice, sales.to_text, lambda n: sales.slice(1, n)):
+        with pytest.raises(molap.MolapError, match="negative"):
+            call(-1)  # slice(-1) gave the last row, then all of them
+    with pytest.raises(TypeError):
+        sales.head(1.5)  # type: ignore[arg-type]
+
+
+def test_no_column_is_not_all_columns() -> None:
+    df = molap.from_dict({"a": [1, None], "b": [None, 2]})
+    assert df.fill_null(0, subset=[]) == df
+    assert df.drop_nulls([]) == df and df.drop_nulls().height == 0
+    for call in (lambda: df.unique([]), lambda: df.melt("a", [])):
+        with pytest.raises(molap.MolapError, match="at least one column"):
+            call()
+
+
+def test_rename_at_once() -> None:
+    df = molap.from_dict({"a": [1], "b": [2], "c": [3]})
+    assert df.rename({"a": "b", "b": "a"}).to_dicts() == [{"b": 1, "a": 2, "c": 3}]
+    assert df.rename({"a": "b", "b": "d"}).columns == ["b", "d", "c"]
+    assert df.rename({"a": "a"}) == df
+    with pytest.raises(molap.MolapError):
+        df.rename({"a": "c"})
+    for mapping in ({"a": "b", "zz": "a"}, {"a": "x", "zz": "y"}):  # the error showed the names of the steps
+        with pytest.raises(molap.MolapError, match="Unknown column 'zz'; the columns are 'a', 'b', 'c'"):
+            df.rename(mapping)
+    with pytest.raises(molap.MolapError, match="the name 'c' to two columns"):
+        df.rename({"a": "c", "b": "a"})
+
+
+def test_equality() -> None:
+    df = molap.from_dict({"a": [1.0, None], "b": [float("nan"), 2.0]})
+    assert df == molap.from_dict({"a": [1.0, None], "b": [float("nan"), 2.0]})
+    assert df != df.select("b", "a")
+    assert df != molap.from_dict({"a": [1.0, float("nan")], "b": [float("nan"), 2.0]})
+
+
+def test_values_of_other_types() -> None:
+    import datetime as dt
+
+    nan = float("nan")
+    df = molap.from_dict({"s": ["x", nan], "d": [dt.date(2026, 1, 1), nan], "b": [True, nan], "y": [b"ab", "é"], "f": [1, nan]})
+    assert df.dtypes == ["str", "date", "bool", "str", "f64"]
+    assert df.rows()[0] == ("x", dt.date(2026, 1, 1), True, "ab", 1.0)
+    assert df.rows()[1][:4] == (None, None, None, "é") and math.isnan(df["f"][1])
+    assert molap.from_dict({"m": [True, 2], "e": [1, "a"]}).to_dict() == {"m": ["True", "2"], "e": ["1", "a"]}
+    assert molap.from_records({"a": i} for i in range(3))["a"] == [0, 1, 2]
+    with pytest.raises(molap.MolapError, match="not given as a list"):
+        molap.from_dict({"a": "abc"})
+
+
+def test_numpy_arrays() -> None:
+    import datetime as dt
+
+    np = pytest.importorskip("numpy")
+
+    def column(values: object) -> tuple:
+        df = molap.from_dict({"a": values})
+        return df.dtypes[0], df["a"]
+
+    for dtype in ("i1", "u1", "i2", "u2", "i4", ">i4"):
+        assert column(np.array([1, 100], dtype=dtype)) == ("i32", [1, 100])
+    for dtype in ("u4", "i8", "u8", ">u8"):
+        assert column(np.array([1, 2**32 - 1], dtype=dtype)) == ("i64", [1, 2**32 - 1])
+    for dtype in ("f2", "f4", "f8", "g"):
+        assert column(np.array([0.5, 2], dtype=dtype)) == ("f64", [0.5, 2.0])
+    with pytest.raises(molap.MolapError, match="9223372036854775808"):
+        column(np.array([1, 2**63], dtype="u8"))
+    for values in (np.arange(6).reshape(2, 3), np.array([["a"], ["b"]]), np.array(1)):  # the first two of six
+        with pytest.raises(molap.MolapError, match="one dimension"):
+            column(values)
+    assert column(np.arange(6)[::-2]) == ("i64", [5, 3, 1])
+    # the values under a mask are nulls
+    assert column(np.ma.array([1, 2, 3], mask=[0, 1, 0])) == ("i64", [1, None, 3])
+    assert column(np.ma.array(np.array([1, 2**64 - 1], dtype="u8"), mask=[0, 1])) == ("i64", [1, None])
+    assert column(np.ma.array(["a", "b"], mask=[0, 1])) == ("str", ["a", None])
+    assert column([1, np.ma.masked]) == ("i32", [1, None])  # it was the text "--"
+    assert column([np.ma.masked, 0.5]) == ("f64", [None, 0.5])
+    # NumPy's scalars in a list or an array of objects, which were text
+    assert column([np.int64(1), None]) == ("i32", [1, None])
+    assert column([np.float32(1.5), 2]) == ("f64", [1.5, 2.0])
+    assert column([np.bool_(True)]) == ("bool", [True])
+    assert column(np.array([np.int64(1), np.nan], dtype=object)) == ("i32", [1, None])
+    assert column([np.datetime64("2026-03-01"), np.datetime64("NaT", "D")]) == ("date", [dt.date(2026, 3, 1), None])
+    assert column([np.timedelta64(5, "ns")]) == column(np.array([5], dtype="m8[ns]")) == ("str", ["5 nanoseconds"])
+    assert column(np.array([b"ab"])) == ("str", ["ab"])
+    # dates: every unit, and the limits
+    last = np.array(["9999-12-31T23:59:59"], dtype="M8[s]")
+    assert column(last) == ("datetime", [dt.datetime(9999, 12, 31, 23, 59, 59)])
+    assert column(np.array([-(2**63) + 1], dtype="M8[ns]")) == ("datetime", [dt.datetime(1677, 9, 21, 0, 12, 43, 145224)])
+    assert column(np.array(["1969-12-31T23:59:59.999999999"], dtype="M8[ns]"))[1] == [dt.datetime(1969, 12, 31, 23, 59, 59, 999999)]
+    for unit in ("Y", "D", "h", "s"):  # they were 1970-01-01
+        with pytest.raises(molap.MolapError, match="1 to 9999"):
+            column(np.array([2**60], dtype=f"M8[{unit}]"))
+    with pytest.raises(molap.MolapError, match="1 to 9999"):
+        column([np.datetime64(2**40, "D")])
+    with pytest.raises(molap.MolapError, match="rows"):
+        column(np.broadcast_to(np.uint8(1), 2**32 + 1))  # a frame of one row
+
+
+def test_large_integers_with_nulls() -> None:
+    """A float has 53 bits: identifiers of more digits became others."""
+    values = [2**60 + 1, None, -5]
+    df = molap.from_dict({"id": values})
+    np = pytest.importorskip("numpy")
+    array = df.to_numpy("id")
+    assert array.dtype == object and array.tolist() == values
+    assert molap.from_dict({"id": [2**53, None]}).to_numpy("id").dtype == np.float64
+    pytest.importorskip("pandas")
+    pdf = df.to_pandas()
+    assert str(pdf["id"].dtype) == "Int64" and pdf["id"][0] == 2**60 + 1
+    assert molap.from_pandas(pdf) == df
+    pytest.importorskip("polars")
+    assert df.to_polars()["id"].to_list() == values and molap.from_polars(df.to_polars()) == df
+
+
+def test_pandas_series() -> None:
+    import datetime as dt
+
+    pd = pytest.importorskip("pandas")
+
+    def column(values: object, dtype: object = None) -> tuple:
+        series = pd.Series(values, dtype=dtype)
+        df = molap.from_pandas(pd.DataFrame({"a": series}))
+        assert molap.from_dict({"a": series}) == df  # a Series in a dict was text: "1", "<NA>"
+        return df.dtypes[0], df["a"]
+
+    nat = pd.NaT
+    assert column([1, None], "Int64") == ("i64", [1, None])
+    assert column([2**60 + 1, None], "Int64") == ("i64", [2**60 + 1, None])
+    assert column([1, None], "Int16") == ("i32", [1, None])
+    assert column([1.5, None], "Float64") == ("f64", [1.5, None])
+    assert column([True, None], "boolean") == ("bool", [True, None])
+    # the type of a column without values
+    assert column([None, None], "Int64") == ("i64", [None, None])
+    assert column([None], "boolean") == ("bool", [None])
+    assert column([None], "float64") == ("f64", [None])
+    assert column([nat], "datetime64[ns]") == ("datetime", [None])
+    assert column([], "datetime64[ns, UTC]") == ("datetime", [])
+    zurich = pd.Series(pd.to_datetime(["2026-03-01 08:30", None])).dt.tz_localize("Europe/Zurich")
+    assert column(zurich) == ("datetime", [dt.datetime(2026, 3, 1, 7, 30), None])
+    assert column(pd.Categorical(["a", None])) == ("str", ["a", None])
+    with pytest.raises(molap.MolapError, match="64 bits"):
+        column([2**64 - 1], "uint64")
+    for names in (["a", "a"], [1, "1"]):  # the second alone was kept
+        with pytest.raises(molap.MolapError, match="Two columns"):
+            molap.from_pandas(pd.DataFrame([[1, 2]], columns=names))
+    assert molap.from_dict({"a": [1, pd.NA], "t": [dt.datetime(2026, 1, 1), nat]}).to_dict() == {
+        "a": [1, None], "t": [dt.datetime(2026, 1, 1), None]
+    }
+
+
+def test_arrow() -> None:
+    import datetime as dt
+
+    pa = pytest.importorskip("pyarrow")
+    pd = pytest.importorskip("pandas")
+
+    def column(values: list, dtype: object) -> tuple:
+        df = molap.from_pandas(pd.DataFrame({"a": pd.Series(values, dtype=dtype)}))
+        return df.dtypes[0], df["a"]
+
+    assert column([1, None], "int64[pyarrow]") == ("i64", [1, None])
+    assert column([True, None], "bool[pyarrow]") == ("bool", [True, None])
+    assert column([dt.date(2026, 1, 1), None], "date32[pyarrow]") == ("date", [dt.date(2026, 1, 1), None])
+    assert column([dt.datetime(2026, 1, 1), None], "timestamp[us][pyarrow]") == ("datetime", [dt.datetime(2026, 1, 1), None])
+    assert column([], "timestamp[ns][pyarrow]") == ("datetime", [])
+    assert column([None], "timestamp[s][pyarrow]") == ("datetime", [None])
+    zurich = pd.ArrowDtype(pa.timestamp("ms", "Europe/Zurich"))
+    noon = dt.datetime(2026, 1, 1, 12, tzinfo=dt.timezone.utc)
+    assert column([noon, None], zurich) == ("datetime", [dt.datetime(2026, 1, 1, 12), None])
+    assert molap.from_dict({"a": pa.array([1, None])})["a"] == [1, None]
+
+
+def test_polars_series() -> None:
+    import datetime as dt
+
+    pl = pytest.importorskip("polars")
+
+    def column(values: list, dtype: object) -> tuple:
+        series = pl.Series("a", values, dtype=dtype)
+        df = molap.from_polars(pl.DataFrame([series]))
+        assert molap.from_dict({"a": series}) == df
+        return df.dtypes[0], df["a"]
+
+    for dtype, kind in ((pl.Int64, "i64"), (pl.Int16, "i32"), (pl.Float32, "f64"), (pl.Boolean, "bool"), (pl.Date, "date"),
+                        (pl.Datetime("ms"), "datetime"), (pl.Datetime("us", "UTC"), "datetime"), (pl.String, "str")):
+        assert column([], dtype) == (kind, [])
+        assert column([None], dtype) == (kind, [None])  # all were text
+    assert column([2**60 + 1, None], pl.Int64) == ("i64", [2**60 + 1, None])
+    assert column([float("nan"), None], pl.Float64)[1][1] is None
+    for name in ("Int128", "UInt128"):
+        if hasattr(pl, name):  # not in the older versions
+            assert column([5], getattr(pl, name)) == ("i64", [5])
+    at = dt.datetime(2026, 1, 1, 12, tzinfo=dt.timezone.utc)
+    assert column([at, None], pl.Datetime("us", "Europe/Zurich")) == ("datetime", [dt.datetime(2026, 1, 1, 12), None])
+    for values in ([2**64 - 1], [2**64 - 1, None]):  # they were -1
+        with pytest.raises(molap.MolapError, match="64 bits"):
+            column(values, pl.UInt64)
+
+
+def test_paths_that_are_not_ascii(sales: molap.DataFrame, tmp_path: Path) -> None:
+    folder = tmp_path / "Zürich 日本 \U0001f600"
+    folder.mkdir()
+    for kind in ("csv", "json", "parquet"):
+        file = folder / f"é.{kind}"
+        getattr(sales, f"write_{kind}")(file)
+        read = getattr(molap, f"read_{kind}")
+        assert file.exists() and read(file) == read(str(file)) == sales
+
+
+def test_not_pickled(sales: molap.DataFrame) -> None:
+    """A copy of the address of the frame crashed the process it was sent to."""
+    import pickle
+
+    for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+        with pytest.raises(TypeError, match="to_parquet"):
+            pickle.dumps(sales, protocol)
+
+
+def test_threads(sales: molap.DataFrame) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def work(k: int) -> None:
+        for i in range(100):
+            with pytest.raises(molap.MolapError, match=f"none_{k}_{i}"):  # the error of this thread
+                sales.filter(f"none_{k}_{i} > 1")
+            assert molap.from_dict({"a": [k] * 10}).filter(f"a = {k}")["a"] == [k] * 10
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(work, range(16)))
+
+
+def test_forked_process() -> None:
+    """A call in a forked process waited for ever for the threads of the library."""
+    import os
+    import subprocess
+    import sys
+
+    if not hasattr(os, "fork"):
+        pytest.skip("no fork on this system")
+    code = (
+        "import gc, os, signal, sys, molap\n"
+        "if 'used' in sys.argv: df = molap.from_dict({'a': [1]})\n"
+        "pid = os.fork()\n"
+        "if pid:\n"
+        "    sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))\n"
+        "signal.alarm(30)\n"
+        "try: assert molap.from_dict({'a': [1]}).filter('a = 1').height == 1\n"
+        "except molap.MolapError as e: print(e)\n"
+        "df = None\n"
+        "gc.collect()\n"
+    )
+    for argument, expected in (("used", "'spawn'"), ("first", "")):
+        done = subprocess.run([sys.executable, "-c", code, argument], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        assert expected in done.stdout and bool(done.stdout) == bool(expected)

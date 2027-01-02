@@ -712,7 +712,7 @@ The chart of every operation is on the link:/benchmarks/#typescript[Benchmarks] 
 == Python
 
 
-[.molap-status]#Ready · macOS on Apple silicon · not on PyPI yet#
+[.molap-status]#Ready · on PyPI · macOS, Linux, Windows#
 
 The Python package `+molap+` gives MOLAP's frames to Python through MOLAP's C library, `+libmolap+` (Kotlin/Native):
 a `+molap.DataFrame+` holds a handle to a frame of the library, and every operation is one call into it. The package
@@ -722,23 +722,21 @@ installed, to hand columns over.
 [[python-install]]
 === Install
 
-Nothing is published yet: the package and the library are built from the repository. The C library first (macOS on
-Apple silicon for now), then the package, from the root of the repository:
+[source,sh]
+----
+pip install molap                    # or: uv add molap
+pip install numpy pandas polars      # optional: to hand columns over to them
+----
+
+Python 3.11 or later. The package carries the library for macOS on Apple silicon, Linux (x86_64 and aarch64, with glibc:
+not Alpine) and Windows (x86_64). Elsewhere, give the path of a `+libmolap+` in the environment variable `+MOLAP_LIB+`.
+
+From the repository, the C library is built first, then the package installed from its sources, which finds it:
 
 [source,sh]
 ----
-./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true   # api/build/bin/macosArm64/releaseShared/libmolap.dylib
-
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e bindings/python          # finds the library built above
-pip install numpy pandas polars               # optional: interop
-----
-
-The package looks for the library in `+MOLAP_LIB+` (the path of `+libmolap.dylib+`), then next to the package, then in
-the repository it is installed from. Its tests and the examples of this page are run with pytest:
-
-[source,sh]
-----
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true   # or LinuxX64, LinuxArm64, MingwX64
+pip install -e bindings/python
 (cd bindings/python && pytest)          # the binding: every function of the C library
 (cd examples/python && pytest)          # the examples shown on this site
 ----
@@ -836,10 +834,11 @@ include::{python}/expressions.py[tag=parse-errors,indent=0]
 [[python-interop]]
 === Interop
 
-* _Values out:_ `+df["city"]+` is a list (`+None+` where null; `+datetime.date+` for dates, `+datetime.datetime+` for date-times), `+df.to_numpy("units")+` a NumPy array (`+float64+` with NaN, `+int32+`/`+int64+`, `+bool+`, `+datetime64[D]+` or `+datetime64[us]+`, or `+object+` for text), `+to_dicts()+` a list of rows, `+to_dict()+` a dict of columns.
+* _Values out:_ `+df["city"]+` is a list (`+None+` where null; `+datetime.date+` for dates, `+datetime.datetime+` for date-times), `+df.to_numpy("units")+` a NumPy array (`+float64+` with NaN, `+int32+`/`+int64+`, `+bool+`, `+datetime64[D]+` or `+datetime64[us]+`, or `+object+` for text, and for integers beyond 2^53^ beside nulls, which a float64 would round), `+to_dicts()+` a list of rows, `+to_dict()+` a dict of columns.
 * _Values in:_ `+molap.DataFrame({...})+` / `+molap.from_dict+` take lists or NumPy arrays; integers that fit in 32 bits become `+i32+`, larger ones `+i64+`, a mix of integers and floats `+f64+`, `+datetime.date+` values `+date+`, `+datetime.datetime+` values `+datetime+` (one with a time zone in UTC), `+datetime64+` arrays either by their unit, `+None+` is a null; `+from_records+` takes a list of dicts.
 * _SQL:_ `+df.sql(query)+` queries the frame as the table `+self+`; `+molap.SqlContext(sales=sales, cantons=cantons)+` (`+register+`, `+unregister+`, `+tables()+`, `+execute+`, a `+with+` block or `+close()+` to release it) queries several.
 * _Copies:_ frames never change, so sharing one is safe; `+copy.copy(df)+` and `+df.clone()+` give another handle on it.
+* _Processes:_ a frame cannot be pickled, nor used in a process forked from one that used MOLAP: send `+df.to_parquet()+` to processes started with `+spawn+` or `+forkserver+`, and read it there with `+molap.read_parquet+`.
 * _pandas and Polars:_ `+to_pandas()+`, `+to_polars()+` (nulls kept as nulls, types as MOLAP's), `+molap.from_pandas+`, `+molap.from_polars+`.
 * _Files:_ `+write_csv+`, `+write_json+` (to a file, or to text without a path), `+write_parquet+`, `+to_parquet()+` (the bytes), which pandas, Polars and pyarrow read as they are.
 
@@ -903,8 +902,7 @@ python benchmark/languages/python/bench.py   # writes benchmark/results/language
 [[python-limits]]
 === Limits
 
-* _macOS on Apple silicon only, for now._ The C library is built for `+macosArm64+`; Linux and Windows builds, and wheels on PyPI with the library inside, are to come.
-* _Not on PyPI yet_.
+* _No Intel Macs, no Alpine Linux, no Windows on ARM._ The package has the library for macOS on Apple silicon, Linux with glibc and Windows on x86_64.
 * _A smaller API than Kotlin's._ The package has the operations of the common API (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series operations, spatial operations and live views that follow their source are in the Kotlin API only.
 * _Dates are read as text._ CSV columns of dates are read as strings, made dates with `+with_column("date", "TO_DATE(date)")+`; date-times have no time zone (an instant read from Parquet comes out in UTC); Parquet keeps them to the microsecond.
 * _Columns cross by copy._ Reading a column (`+df["x"]+`, `+to_numpy+`) copies it out of the library, and `+from_dict+` copies it in; a frame stays inside the library between operations.
@@ -1126,7 +1124,7 @@ Rscript benchmark/languages/r/bench.R   # writes benchmark/results/languages/r-*
 == C#
 
 
-[.molap-status]#Ready · .NET 10 · macOS arm64 · not on NuGet yet#
+[.molap-status]#Ready · on NuGet · .NET 10 · macOS, Linux, Windows#
 
 MOLAP for .NET is the library _`+Molap+`_: a thin layer over MOLAP's C library (`+libmolap+`, compiled from MOLAP's
 Kotlin sources with Kotlin/Native), so that C&#35; runs the same column store, expression language and operations as
@@ -1137,33 +1135,21 @@ text, and every operation returning a new frame.
 [[csharp-install]]
 === Install
 
-.Not published yet
-[CAUTION]
-====
-The library is not on NuGet yet, and the C library is built for macOS on Apple silicon only for now. Build both from
-the repository and reference the project.
-====
+[source,sh]
+----
+dotnet add package Molap
+----
+
+.NET 10 or later. The package carries the library of each runtime: `+osx-arm64+`, `+linux-x64+` and `+linux-arm64+` (with
+glibc: not Alpine), and `+win-x64+`. The environment variable `+MOLAP_LIB+` gives the path of another `+libmolap+` instead.
+
+From the repository, the C library is built first, then the .NET library and its tests, which find it:
 
 [source,sh]
 ----
-# in a checkout of the repository: the C library, api/build/bin/macosArm64/releaseShared/libmolap.dylib
-./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true
-
-# the .NET library and its tests (the .NET SDK 10 or later)
+./gradlew :molap-api:linkReleaseSharedMacosArm64 -PnativeEnabled=true   # or LinuxX64, LinuxArm64, MingwX64
 cd bindings/csharp && dotnet test
 ----
-
-.YourProject.csproj
-[source,xml]
-----
-<ItemGroup>
-  <ProjectReference Include="/path/to/molap/bindings/csharp/src/Molap/Molap.csproj" />
-</ItemGroup>
-----
-
-The library looks for `+libmolap+` in the path of the environment variable `+MOLAP_LIB+`, then in
-`+api/build/bin/macosArm64/releaseShared+` of the checkout above the application (or its working directory), then
-where the system looks for native libraries. Once on NuGet, the package will carry the native library of each runtime.
 
 [[csharp-a-quick-tour]]
 === A quick tour
@@ -1287,7 +1273,7 @@ include::{csharp}/Interop.cs[tag=nullable,indent=0]
 
 * _Values out:_ `+GetDoubles+`, `+GetInts+`, `+GetLongs+`, `+GetBools+` (arrays of nullable values), `+GetStrings+` (`+string?[]+`), `+GetDates+` (`+DateOnly?[]+`, of a `+date+` column), `+GetDateTimes+` (`+DateTime?[]+`: of Kind Unspecified for a `+datetime+` or a `+date+`, Utc for an `+instant+`), `+GetDoubleArray+` (a `+double[]+`, NaN where missing: the fastest), `+GetColumn+` (boxed after the type of the column); `+Columns+`, `+DTypes+`, `+Height+`, `+Width+` and `+Shape+` describe the frame.
 * _Values in:_ `+DataFrame.FromColumns(("name", array), …)+` and `+DataFrameBuilder+` take arrays of `+double+`, `+int+`, `+long+`, `+bool+`, `+string+`, `+DateOnly+` (a column of type `+date+`) and `+DateTime+` (`+datetime+`, of no time zone: the date and time as written, whatever their Kind), and their nullable forms; a `+null+` is a missing value. The arrays are copied.
-* _Missing values:_ `+FillNull(column, value)+` takes a `+double+`, a `+long+` (or an `+int+`), a `+bool+` or a `+string+`; a number is converted to the class of the column (2.0 fills a column of integers with 2, 2.5 is refused there).
+* _Missing values:_ `+FillNull(column, value)+` takes a `+double+`, a `+long+` (or an `+int+`), a `+bool+`, a `+string+`, a `+DateOnly+` (a column of type `+date+`) or a `+DateTime+` (`+datetime+`); a number is converted to the class of the column (2.0 fills a column of integers with 2, 2.5 is refused there).
 * _SQL:_ `+frame.Sql(query)+` queries the frame as the table `+self+`; a `+SqlContext+` (`+IDisposable+`) registers several frames under names (`+Register+`, `+Unregister+`, `+Tables+`) and runs queries on them with `+Execute+`: SELECT with joins, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT/OFFSET, UNION/EXCEPT/INTERSECT, subqueries in FROM and WITH. The context keeps the frames registered alive. An invalid query throws a `+MolapException+` saying why and where.
 * _Memory:_ a frame holds native memory through a `+SafeHandle+`. Dispose the frames you keep (`+using var+`); a frame derived from another stays valid after that other is disposed (`+Clone()+` gives another handle on the same frame), and the frames in the middle of a chain (`+sales.Select(…).Head(2)+`) are released by the finalizer.
 * _Threads:_ frames may be read from several threads at once; every operation returns a new frame.
@@ -1321,11 +1307,10 @@ Run it again from `+benchmark/languages/csharp+`: `+dotnet run -c Release+`.
 [[csharp-limits]]
 === Limits
 
-* _macOS on Apple silicon only_ for now: the C library is built for `+macosArm64+`. Linux and Windows will come with the NuGet package.
-* _Not on NuGet yet_.
+* _No Intel Macs, no Alpine Linux, no Windows on ARM._ The package has the library for macOS on Apple silicon, Linux with glibc and Windows on x64.
 * _A smaller API than Kotlin's._ The library exposes the operations of the C library (filters, computed columns, sorts, groups, joins, pivots, melt, statistics, SQL, dates, CSV, JSON, Parquet); the OLAP cube, crossfilter subsets, time series, spatial operations and live views that follow their source are in the Kotlin API only.
 * _Dates_ in a CSV file are read as text: `+WithColumn("date", "TO_DATE(date)")+` (or `+TO_DATETIME+`) makes them dates. Times of day and time zones have no type of their own in the C API: an `+instant+` column is read as UTC.
-* _Size:_ `+libmolap.dylib+` is about 8 MB, as it carries MOLAP and the Kotlin/Native runtime.
+* _Size:_ `+libmolap+` is 11 to 13 MB, as it carries MOLAP and the Kotlin/Native runtime.
 
 [[dart]]
 == Dart

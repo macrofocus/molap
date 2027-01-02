@@ -7,6 +7,9 @@
 package org.molap.api.c
 
 import org.molap.io.ByteArraySource
+import org.molap.parquet.ConvertedType
+import org.molap.parquet.LogicalType
+import org.molap.parquet.ParquetColumn
 import org.molap.parquet.ParquetDataFrame
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
@@ -30,24 +33,27 @@ import kotlinx.cinterop.set
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.runBlocking
-import kotlinx.io.buffered
-import kotlinx.io.files.Path
-import kotlinx.io.files.SystemFileSystem
-import kotlinx.io.readByteArray
-import kotlinx.io.readString
-import kotlinx.io.writeString
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import org.molap.api.Frame
 import org.molap.csv.readCsv
 import org.molap.csv.writeCsvPieces
 import org.molap.dataframe.InternalMolapApi
 import org.molap.dataframe.ColumnStoreDataFrame
+import org.molap.dataframe.DataColumn
+import org.molap.dataframe.LongColumn
+import org.molap.dataframe.columnSlice
+import org.molap.dataframe.columnStoreOf
+import org.molap.dataframe.dataColumnOf
 import org.molap.dataframe.mapInParallel
 import org.molap.dataframe.toColumnStore
+import platform.posix.FILE
 import platform.posix.free
 import platform.posix.malloc
 import platform.posix.memcpy
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.CName
+import kotlin.reflect.KClass
 
 // The C library of MOLAP (molap.h): frames are handles (a StableRef of a Frame), released with molap_free; a function
 // that fails returns NULL (or -1) and leaves its message to molap_last_error. Strings and bytes returned are allocated
@@ -70,18 +76,30 @@ internal fun setError(t: Throwable) {
 
 internal fun cString(s: String): CPointer<ByteVar> {
     val bytes = s.encodeToByteArray()
-    val p = malloc((bytes.size + 1).convert())!!.reinterpret<ByteVar>()
+    val p = malloc((bytes.size + 1L).convert())!!.reinterpret<ByteVar>()
     if (bytes.isNotEmpty()) bytes.usePinned { memcpy(p, it.addressOf(0), bytes.size.convert()) }
     p[bytes.size] = 0
     return p
+}
+
+/** As [cString], an error if [s] has the character NUL, at which the string would end for its reader. */
+private fun wholeCString(s: String, other: String): CPointer<ByteVar> {
+    require('\u0000' !in s) { "A value has the character NUL, at which the text would end: $other" }
+    return cString(s)
 }
 
 internal fun frameOf(handle: COpaquePointer?): Frame = handle?.asStableRef<Frame>()?.get() ?: throw IllegalArgumentException("NULL frame")
 
 internal fun handle(frame: Frame): COpaquePointer = StableRef.create(frame).asCPointer()
 
+internal fun distinctColumns(names: Array<String>) {
+    val seen = HashSet<String>(names.size * 2)
+    for (name in names) require(seen.add(name)) { "Two columns named '$name'" }
+}
+
 internal inline fun frame(block: () -> Frame): COpaquePointer? = try {
-    handle(block())
+    // the columns of some views are worked out when first asked for: two of the same name are an error here, not later
+    handle(block().also { distinctColumns(it.columnNames()) })
 } catch (t: Throwable) {
     setError(t)
     null
@@ -95,7 +113,18 @@ internal inline fun status(block: () -> Unit): Int = try {
     -1
 }
 
-internal fun string(p: CPointer<ByteVar>?, what: String): String = p?.toKString() ?: throw IllegalArgumentException("NULL $what")
+internal fun string(p: CPointer<ByteVar>?, what: String): String {
+    requireNotNull(p) { "NULL $what" }
+    lengthOf(p, what)
+    return p.toKString()
+}
+
+/** The bytes of a C string, an error if they are more than an array holds: [toKString] would read their low 32 bits. */
+private fun lengthOf(p: CPointer<ByteVar>, what: String): Int {
+    val length = platform.posix.strlen(p).toLong()
+    require(length <= Int.MAX_VALUE) { "The $what has $length bytes, more than the 2 GiB read at once" }
+    return length.toInt()
+}
 
 private fun strings(p: CPointer<CPointerVar<ByteVar>>?, count: Int, what: String): Array<String> {
     if (count == 0) return emptyArray()
@@ -139,57 +168,86 @@ private fun chars(bytes: ByteArray): CharArray {
 /** The text of a NUL-terminated C string, as [text]. */
 private fun longText(p: CPointer<ByteVar>?, what: String): String {
     requireNotNull(p) { "NULL $what" }
-    return text(p.readBytes(platform.posix.strlen(p).toInt()))
+    return text(p.readBytes(lengthOf(p, what)))
 }
 
-/**
- * The bytes of the file at [path], read straight into one array (kotlinx-io copies them through its buffer).
- *
- * UnsafeNumber: the count and the result of posix read are of 64 bits on macOS and Linux, of 32 on Windows. Both are
- * converted where they are used, and neither exceeds the size of the array, an Int.
- */
+/** The error of the C library of the system for the file at [path], which could not be [done]. */
+private fun failed(done: String, path: String): Nothing =
+    throw kotlinx.io.IOException("Cannot $done $path: ${platform.posix.strerror(platform.posix.errno)?.toKString()}")
+
+/** The number of bytes of the [file], left at its start; -1 if it has none (a pipe), or if they are too many for a C long. */
 @OptIn(UnsafeNumber::class)
-private fun readFile(path: String): ByteArray {
-    val size = SystemFileSystem.metadataOrNull(Path(path))?.size ?: -1L
-    val fd = if (size in 0..Int.MAX_VALUE.toLong()) platform.posix.open(path, platform.posix.O_RDONLY) else -1
-    if (fd < 0) return SystemFileSystem.source(Path(path)).buffered().use { it.readByteArray() }
+private fun sizeOf(file: CPointer<FILE>): Long {
+    if (platform.posix.fseek(file, 0.convert(), platform.posix.SEEK_END) != 0) return -1
+    val size = platform.posix.ftell(file).toLong()
+    platform.posix.rewind(file)
+    return size
+}
+
+/** Reads the next bytes of the [file] into [bytes], from [at] on; their number, 0 at the end. */
+@OptIn(UnsafeNumber::class)
+private fun read(file: CPointer<FILE>, bytes: ByteArray, at: Int, path: String): Int {
+    if (at == bytes.size) return 0
+    val read = bytes.usePinned { platform.posix.fread(it.addressOf(at), 1u, (bytes.size - at).convert(), file).toInt() }
+    if (read == 0 && platform.posix.ferror(file) != 0) failed("read", path)
+    return read
+}
+
+/** Gives [read] the file at [path] and its size ([sizeOf]). */
+private inline fun <T> reading(path: String, read: (file: CPointer<FILE>, size: Long) -> T): T {
+    val file = openFile(path, "rb") ?: failed("open", path)
     try {
-        val bytes = ByteArray(size.toInt())
-        var at = 0
-        bytes.usePinned { pinned ->
-            while (at < bytes.size) {
-                val read = platform.posix.read(fd, pinned.addressOf(at), (bytes.size - at).convert()).toInt()
-                if (read <= 0) break
-                at += read
-            }
-        }
-        // a file that shrank while read: as it is now
-        return if (at == bytes.size) bytes else SystemFileSystem.source(Path(path)).buffered().use { it.readByteArray() }
+        platform.posix.setvbuf(file, null, platform.posix._IONBF, 0u)
+        return read(file, sizeOf(file))
     } finally {
-        platform.posix.close(fd)
+        platform.posix.fclose(file)
+    }
+}
+
+/** The bytes of the [file] at [path], read straight into one array (kotlinx-io copies them through its buffer). */
+private fun readFile(file: CPointer<FILE>, size: Long, path: String): ByteArray {
+    require(size <= Int.MAX_VALUE) { "$path has $size bytes, more than the 2 GiB read at once" }
+    var bytes = ByteArray(maxOf(size, 0).toInt())
+    var at = 0
+    while (true) {
+        while (at < bytes.size) {
+            val read = read(file, bytes, at, path)
+            if (read == 0) return bytes.copyOf(at) // a file that shrank while read
+            at += read
+        }
+        // at its end, unless it is a file without a size (a pipe), or one that grew
+        val more = ByteArray(FILE_BUFFER)
+        val read = read(file, more, 0, path)
+        if (read == 0) return bytes
+        bytes = bytes.copyOf(maxOf(at + FILE_BUFFER.toLong(), minOf(at * 2L, Int.MAX_VALUE - 8L)).also {
+            require(it < Int.MAX_VALUE) { "$path has more than the 2 GiB read at once" }
+        }.toInt())
+        more.copyInto(bytes, at, 0, read)
+        at += read
     }
 }
 
 /**
  * Writes the file at [path] by the pieces [pieces] gives (the first bytes of an array, their number), without the copy
- * and the small writes of a Sink. Opened by kotlinx-io on failure, for its exception.
+ * and the small writes of a Sink.
  */
 @OptIn(UnsafeNumber::class)
 private fun writeFile(path: String, pieces: (write: (ByteArray, Int) -> Unit) -> Unit) {
-    val file = platform.posix.fopen(path, "wb") ?: return SystemFileSystem.sink(Path(path)).buffered().use { sink ->
-        pieces { bytes, size -> sink.write(bytes, 0, size) }
-    }
+    val file = openFile(path, "wb") ?: failed("write", path)
     try {
         platform.posix.setvbuf(file, null, platform.posix._IONBF, 0u)
         pieces { bytes, size ->
             if (size > 0) bytes.usePinned { pinned ->
                 val written = platform.posix.fwrite(pinned.addressOf(0), 1u, size.convert(), file).toLong()
-                if (written != size.toLong()) throw kotlinx.io.IOException("Cannot write $path: ${platform.posix.strerror(platform.posix.errno)?.toKString()}")
+                if (written != size.toLong()) failed("write", path)
             }
         }
-    } finally {
+    } catch (t: Throwable) {
         platform.posix.fclose(file)
+        throw t
     }
+    // a network drive, or a quota, may tell only now
+    if (platform.posix.fclose(file) != 0) failed("write", path)
 }
 
 /**
@@ -199,19 +257,21 @@ private fun writeFile(path: String, pieces: (write: (ByteArray, Int) -> Unit) ->
  */
 @OptIn(UnsafeNumber::class)
 private fun charsOfFile(path: String): CharArray {
-    val size = SystemFileSystem.metadataOrNull(Path(path))?.size ?: -1L
-    if (size < 1 shl 20 || size > Int.MAX_VALUE) return chars(readFile(path))
-    val n = size.toInt()
-    val chars = CharArray(n)
-    val read = (0 until n step FILE_PIECE).toList().mapInParallel { from -> readPiece(path, from, minOf(n - from, FILE_PIECE), chars) }
-    // not ASCII, or a file that changed while read
-    return if (read.all { it }) chars else chars(readFile(path))
+    reading(path) { file, size ->
+        // opened once: a pipe gives its bytes to the first only, and those who open /dev/stdin share one position
+        if (size < 1 shl 20 || size > Int.MAX_VALUE || path.startsWith("/dev/")) return chars(readFile(file, size, path))
+        val n = size.toInt()
+        val chars = CharArray(n)
+        val read = (0 until n step FILE_PIECE).toList().mapInParallel { from -> readPiece(path, from, minOf(n - from, FILE_PIECE), chars) }
+        // not ASCII, or a file that changed while read
+        return if (read.all { it }) chars else chars(readFile(file, size, path))
+    }
 }
 
 /** Reads [size] bytes of the file at [path] from [from] on into [chars] at the same place; false if not all are there, and ASCII. */
 @OptIn(UnsafeNumber::class)
 private fun readPiece(path: String, from: Int, size: Int, chars: CharArray): Boolean {
-    val file = platform.posix.fopen(path, "rb") ?: return false
+    val file = openFile(path, "rb") ?: return false
     try {
         platform.posix.setvbuf(file, null, platform.posix._IONBF, 0u)
         if (platform.posix.fseek(file, from.convert(), platform.posix.SEEK_SET) != 0) return false
@@ -294,17 +354,34 @@ fun readJson(text: CPointer<ByteVar>?): COpaquePointer? = frame { Frame.readJson
 /** Reads the [length] [bytes] of a Parquet file; null on an error ([lastError]). */
 @CName("molap_read_parquet")
 fun readParquet(bytes: CPointer<UByteVar>?, length: Long): COpaquePointer? = frame {
+    require(length in 0..Int.MAX_VALUE) { "$length bytes of Parquet: not from 0 to 2 GiB" }
     val array = requireNotNull(bytes) { "NULL bytes" }.readBytes(length.toInt())
     parquet(array)
 }
 
 /** Reads the Parquet file at [path]; null on an error ([lastError]). */
 @CName("molap_read_parquet_file")
-fun readParquetFile(path: CPointer<ByteVar>?): COpaquePointer? = frame { parquet(readFile(string(path, "path"))) }
+fun readParquetFile(path: CPointer<ByteVar>?): COpaquePointer? = frame { string(path, "path").let { p -> parquet(reading(p) { file, size -> readFile(file, size, p) }) } }
 
 private fun parquet(bytes: ByteArray): Frame = runBlocking {
     val parquet = ParquetDataFrame.open(ByteArraySource(bytes))
-    Frame.of(parquet.toColumnStore())
+    val frame = parquet.toColumnStore()
+    val unsigned = parquet.file.columns.filter { !it.isList && it.isUnsignedLong() }.map { it.name }
+    if (unsigned.isEmpty()) return@runBlocking Frame.of(frame)
+    Frame.of(columnStoreOf(*frame.columns().map { name ->
+        val column = frame.columnSlice(name)!!.column
+        name to if (name in unsigned && column is LongColumn) unsignedColumn(column) else column
+    }.toTypedArray()))
+}
+
+private fun ParquetColumn.isUnsignedLong(): Boolean =
+    (logicalType as? LogicalType.IntType)?.let { it.bitWidth == 64 && !it.isSigned } ?: (leaf.convertedType == ConvertedType.UINT_64)
+
+/** The [column] of unsigned integers, read as signed: doubles if some are beyond 2^63, as from a CSV, else as it is. */
+private fun unsignedColumn(column: LongColumn): DataColumn<*> {
+    val values = (0 until column.size).map { column[it] }
+    if (values.none { it != null && it < 0 }) return column
+    return dataColumnOf(Double::class, values.map { it?.toULong()?.toDouble() })
 }
 
 // ---- building ------------------------------------------------------------------------------------------------------
@@ -314,10 +391,11 @@ private class Builder(val rows: Int) {
     val names = ArrayList<String>()
     val columns = ArrayList<Any>()
 
-    /** The [name] of the next column: neither empty nor the name of a column already added. */
-    fun name(name: String) {
+    /** Adds the [column] named [name], which is neither empty nor the name of a column already added. */
+    inline fun add(name: String, column: () -> Any) {
         require(name.isNotEmpty()) { "An empty column name" }
         require(name !in names) { "Column '$name' added twice" }
+        columns.add(column())
         names.add(name)
     }
 }
@@ -336,6 +414,10 @@ private fun builderOf(b: COpaquePointer?): Builder = b?.asStableRef<Builder>()?.
 
 private fun valid(valid: CPointer<UByteVar>?, i: Int) = valid == null || valid[i].toInt() != 0
 
+/** A column of the class [type], which it keeps when all its values are null, or when there are none. */
+private inline fun column(type: KClass<*>, builder: Builder, value: (Int) -> Any?): DataColumn<*> =
+    dataColumnOf(type, List(builder.rows) { value(it) })
+
 /**
  * Adds a column of doubles, copied; the [validity] has 0 for a null, and is NULL when there is none. Returns 0, or -1
  * on an error ([lastError]).
@@ -344,8 +426,7 @@ private fun valid(valid: CPointer<UByteVar>?, i: Int) = valid == null || valid[i
 fun builderAddDoubles(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointer<DoubleVar>?, validity: CPointer<UByteVar>?): Int = status {
     val builder = builderOf(b)
     val v = requireNotNull(values) { "NULL values" }
-    builder.name(string(name, "name"))
-    builder.columns.add(if (validity == null) DoubleArray(builder.rows) { v[it] } else List(builder.rows) { if (valid(validity, it)) v[it] else null })
+    builder.add(string(name, "name")) { if (validity == null) DoubleArray(builder.rows) { v[it] } else column(Double::class, builder) { if (valid(validity, it)) v[it] else null } }
 }
 
 /** Adds a column of 32-bit integers, as [builderAddDoubles]. */
@@ -353,8 +434,7 @@ fun builderAddDoubles(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPoi
 fun builderAddInts(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointer<IntVar>?, validity: CPointer<UByteVar>?): Int = status {
     val builder = builderOf(b)
     val v = requireNotNull(values) { "NULL values" }
-    builder.name(string(name, "name"))
-    builder.columns.add(if (validity == null) IntArray(builder.rows) { v[it] } else List(builder.rows) { if (valid(validity, it)) v[it] else null })
+    builder.add(string(name, "name")) { if (validity == null) IntArray(builder.rows) { v[it] } else column(Int::class, builder) { if (valid(validity, it)) v[it] else null } }
 }
 
 /** Adds a column of 64-bit integers, as [builderAddDoubles]. */
@@ -362,8 +442,7 @@ fun builderAddInts(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointe
 fun builderAddLongs(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointer<LongVar>?, validity: CPointer<UByteVar>?): Int = status {
     val builder = builderOf(b)
     val v = requireNotNull(values) { "NULL values" }
-    builder.name(string(name, "name"))
-    builder.columns.add(if (validity == null) LongArray(builder.rows) { v[it] } else List(builder.rows) { if (valid(validity, it)) v[it] else null })
+    builder.add(string(name, "name")) { if (validity == null) LongArray(builder.rows) { v[it] } else column(Long::class, builder) { if (valid(validity, it)) v[it] else null } }
 }
 
 /** Adds a column of booleans, 0 for false, as [builderAddDoubles]. */
@@ -371,8 +450,7 @@ fun builderAddLongs(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPoint
 fun builderAddBooleans(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointer<UByteVar>?, validity: CPointer<UByteVar>?): Int = status {
     val builder = builderOf(b)
     val v = requireNotNull(values) { "NULL values" }
-    builder.name(string(name, "name"))
-    builder.columns.add(if (validity == null) BooleanArray(builder.rows) { v[it].toInt() != 0 } else List(builder.rows) { if (valid(validity, it)) v[it].toInt() != 0 else null })
+    builder.add(string(name, "name")) { if (validity == null) BooleanArray(builder.rows) { v[it].toInt() != 0 } else column(Boolean::class, builder) { if (valid(validity, it)) v[it].toInt() != 0 else null } }
 }
 
 /** Adds a column of strings, copied, a NULL one for a null. Returns 0, or -1 on an error ([lastError]). */
@@ -380,17 +458,15 @@ fun builderAddBooleans(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPo
 fun builderAddStrings(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointer<CPointerVar<ByteVar>>?): Int = status {
     val builder = builderOf(b)
     val v = requireNotNull(values) { "NULL values" }
-    builder.name(string(name, "name"))
-    builder.columns.add(List(builder.rows) { v[it]?.toKString() })
+    builder.add(string(name, "name")) { column(String::class, builder) { i -> v[i]?.let { string(it, "value") } } }
 }
 
-/** Builds the frame and releases the builder. */
+/** Adds a column of dates, in days from 1970-01-01, as [builderAddDoubles]. */
 @CName("molap_builder_add_date")
 fun builderAddDates(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointer<IntVar>?, validity: CPointer<UByteVar>?): Int = status {
     val builder = builderOf(b)
     val v = requireNotNull(values) { "NULL values" }
-    builder.name(string(name, "name"))
-    builder.columns.add(List(builder.rows) { if (valid(validity, it)) Frame.dateOf(v[it]) else null })
+    builder.add(string(name, "name")) { column(LocalDate::class, builder) { if (valid(validity, it)) Frame.dateOf(v[it]) else null } }
 }
 
 /** Adds a column of dates with a time, in microseconds from 1970-01-01T00:00, as [builderAddDoubles]. */
@@ -398,8 +474,7 @@ fun builderAddDates(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPoint
 fun builderAddDateTimes(b: COpaquePointer?, name: CPointer<ByteVar>?, values: CPointer<LongVar>?, validity: CPointer<UByteVar>?): Int = status {
     val builder = builderOf(b)
     val v = requireNotNull(values) { "NULL values" }
-    builder.name(string(name, "name"))
-    builder.columns.add(List(builder.rows) { if (valid(validity, it)) Frame.dateTimeOf(v[it]) else null })
+    builder.add(string(name, "name")) { column(LocalDateTime::class, builder) { if (valid(validity, it)) Frame.dateTimeOf(v[it]) else null } }
 }
 
 /** Frees a builder that no frame was made of ([builderFinish]). */
@@ -432,7 +507,7 @@ fun width(f: COpaquePointer?): Int = try { frameOf(f).columnCount } catch (t: Th
  */
 @CName("molap_column_name")
 fun columnName(f: COpaquePointer?, index: Int): CPointer<ByteVar>? = try {
-    cString(frameOf(f).columnNames()[index])
+    wholeCString(frameOf(f).columnNames()[index], "the name of column $index")
 } catch (t: Throwable) { setError(t); null }
 
 /** The type of the column [name], a string to free with [releaseString]; null on an error ([lastError]). */
@@ -455,9 +530,9 @@ private fun validity(frame: Frame, column: String, out: CPointer<UByteVar>?) {
 fun columnDoubles(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<DoubleVar>?, validityOut: CPointer<UByteVar>?): Int = status {
     val frame = frameOf(f)
     val column = string(name, "name")
-    val values = frame.doubles(column)
+    val values = frame.exactDoubles(column)
     val o = requireNotNull(out) { "NULL out" }
-    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 8).convert()) }
+    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 8L).convert()) }
     validity(frame, column, validityOut)
 }
 
@@ -466,9 +541,9 @@ fun columnDoubles(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<Do
 fun columnInts(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<IntVar>?, validityOut: CPointer<UByteVar>?): Int = status {
     val frame = frameOf(f)
     val column = string(name, "name")
-    val values = frame.ints(column)
+    val values = frame.exactInts(column)
     val o = requireNotNull(out) { "NULL out" }
-    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 4).convert()) }
+    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 4L).convert()) }
     validity(frame, column, validityOut)
 }
 
@@ -477,9 +552,9 @@ fun columnInts(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<IntVa
 fun columnLongs(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<LongVar>?, validityOut: CPointer<UByteVar>?): Int = status {
     val frame = frameOf(f)
     val column = string(name, "name")
-    val values = frame.longs(column)
+    val values = frame.exactLongs(column)
     val o = requireNotNull(out) { "NULL out" }
-    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 8).convert()) }
+    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 8L).convert()) }
     validity(frame, column, validityOut)
 }
 
@@ -490,7 +565,7 @@ fun columnDates(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<IntV
     val column = string(name, "name")
     val values = frame.epochDays(column)
     val o = requireNotNull(out) { "NULL out" }
-    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 4).convert()) }
+    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 4L).convert()) }
     validity(frame, column, validityOut)
 }
 
@@ -501,7 +576,7 @@ fun columnDateTimes(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<
     val column = string(name, "name")
     val values = frame.epochMicros(column)
     val o = requireNotNull(out) { "NULL out" }
-    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 8).convert()) }
+    if (values.isNotEmpty()) values.usePinned { memcpy(o, it.addressOf(0), (values.size * 8L).convert()) }
     validity(frame, column, validityOut)
 }
 
@@ -510,7 +585,7 @@ fun columnDateTimes(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<
 fun columnBooleans(f: COpaquePointer?, name: CPointer<ByteVar>?, out: CPointer<UByteVar>?, validityOut: CPointer<UByteVar>?): Int = status {
     val frame = frameOf(f)
     val column = string(name, "name")
-    val values = frame.booleans(column)
+    val values = frame.exactBooleans(column)
     val o = requireNotNull(out) { "NULL out" }
     for (i in values.indices) o[i] = if (values[i]) 1u else 0u
     validity(frame, column, validityOut)
@@ -541,24 +616,28 @@ fun columnStrings(f: COpaquePointer?, name: CPointer<ByteVar>?, offsets: CPointe
             at += bytes.size
         }
     }
-    buffer[total.toInt()] = 0
+    // by address, as an index is an Int: the text may be of 2 GiB or more
+    (buffer + total)!![0] = 0
     if (validityOut != null) for (i in values.indices) validityOut[i] = if (values[i] == null) 0u else 1u
     buffer
 } catch (t: Throwable) { setError(t); null }
 
 // ---- operations ----------------------------------------------------------------------------------------------------
 
+/** [n] as a number of rows, of which a frame has at most [Int.MAX_VALUE]. */
+private fun rows(n: Long): Int = n.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
 /** The first [n] rows, null on an error ([lastError]). */
 @CName("molap_head")
-fun head(f: COpaquePointer?, n: Long): COpaquePointer? = frame { frameOf(f).head(n.toInt()) }
+fun head(f: COpaquePointer?, n: Long): COpaquePointer? = frame { frameOf(f).head(rows(n)) }
 
 /** The last [n] rows, null on an error ([lastError]). */
 @CName("molap_tail")
-fun tail(f: COpaquePointer?, n: Long): COpaquePointer? = frame { frameOf(f).tail(n.toInt()) }
+fun tail(f: COpaquePointer?, n: Long): COpaquePointer? = frame { frameOf(f).tail(rows(n)) }
 
 /** The rows from [offset], from 0, [length] of them; null on an error ([lastError]). */
 @CName("molap_slice")
-fun slice(f: COpaquePointer?, offset: Long, length: Long): COpaquePointer? = frame { frameOf(f).slice(offset.toInt(), length.toInt()) }
+fun slice(f: COpaquePointer?, offset: Long, length: Long): COpaquePointer? = frame { frameOf(f).slice(rows(offset), rows(length)) }
 
 /** The rows for which the [expression] is true, null on an error ([lastError]). */
 @CName("molap_filter")
@@ -730,15 +809,15 @@ fun collect(f: COpaquePointer?): COpaquePointer? = frame { frameOf(f).collect() 
  * ([lastError]).
  */
 @CName("molap_to_text")
-fun toText(f: COpaquePointer?, maxRows: Int): CPointer<ByteVar>? = try { cString(frameOf(f).toText(maxRows)) } catch (t: Throwable) { setError(t); null }
+fun toText(f: COpaquePointer?, maxRows: Int): CPointer<ByteVar>? = try { cString(frameOf(f).toText(maxRows).replace('\u0000', '\u2400')) } catch (t: Throwable) { setError(t); null }
 
 /** The frame as CSV, a string to free with [releaseString]; null on an error ([lastError]). */
 @CName("molap_to_csv")
-fun toCsv(f: COpaquePointer?): CPointer<ByteVar>? = try { cString(frameOf(f).toCsv()) } catch (t: Throwable) { setError(t); null }
+fun toCsv(f: COpaquePointer?): CPointer<ByteVar>? = try { wholeCString(frameOf(f).toCsv(), "use molap_write_csv_file") } catch (t: Throwable) { setError(t); null }
 
 /** The frame as a JSON array, a string to free with [releaseString]; null on an error ([lastError]). */
 @CName("molap_to_json")
-fun toJson(f: COpaquePointer?): CPointer<ByteVar>? = try { cString(frameOf(f).toJson()) } catch (t: Throwable) { setError(t); null }
+fun toJson(f: COpaquePointer?): CPointer<ByteVar>? = try { wholeCString(frameOf(f).toJson(), "use molap_column_str") } catch (t: Throwable) { setError(t); null }
 
 /** Writes the frame as a CSV file at [path]. Returns 0, or -1 on an error ([lastError]). */
 @OptIn(InternalMolapApi::class)
@@ -753,7 +832,7 @@ fun writeCsvFile(f: COpaquePointer?, path: CPointer<ByteVar>?): Int = status {
 @CName("molap_write_parquet_file")
 fun writeParquetFile(f: COpaquePointer?, path: CPointer<ByteVar>?): Int = status {
     val bytes = frameOf(f).toParquet()
-    SystemFileSystem.sink(Path(string(path, "path"))).buffered().use { it.write(bytes) }
+    writeFile(string(path, "path")) { write -> write(bytes, bytes.size) }
 }
 
 /** The frame as the bytes of a Parquet file (returned, to release with molap_bytes_free), their number in [length]. */

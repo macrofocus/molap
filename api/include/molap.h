@@ -70,7 +70,8 @@ char *molap_column_name(const molap_frame *frame, int32_t index);
 /* "f64", "f32", "i64", "i32", "i16", "i8", "bool", "str", "date", "datetime", "instant", "time", "geometry", "object"... */
 char *molap_column_type(const molap_frame *frame, const char *name);
 
-/* The values of a column, converted: out (and validity_out, may be NULL) have room for molap_height values.
+/* The values of a column, converted; a value that is not one of the type asked for (text, 1.5 or 5000000000 as i32) is
+ * an error. out (and validity_out, may be NULL) have room for molap_height values.
  * A null is NaN in f64, 0 in the others, and 0 in validity_out. */
 int32_t molap_column_f64(const molap_frame *frame, const char *name, double *out, uint8_t *validity_out);
 int32_t molap_column_i32(const molap_frame *frame, const char *name, int32_t *out, uint8_t *validity_out);
@@ -85,7 +86,7 @@ int32_t molap_column_datetime(const molap_frame *frame, const char *name, int64_
  * offsets[i + 1]; offsets has room for molap_height + 1 values. */
 char *molap_column_str(const molap_frame *frame, const char *name, int64_t *offsets, uint8_t *validity_out);
 
-/* Rows */
+/* Rows: a negative number of them is an error */
 molap_frame *molap_head(const molap_frame *frame, int64_t n);
 molap_frame *molap_tail(const molap_frame *frame, int64_t n);
 molap_frame *molap_slice(const molap_frame *frame, int64_t offset, int64_t length);
@@ -98,7 +99,8 @@ molap_frame *molap_sort(const molap_frame *frame, const char *const *names, cons
 molap_frame *molap_unique(const molap_frame *frame, const char *const *names, int32_t count /* 0: all columns */);
 molap_frame *molap_drop_nulls(const molap_frame *frame, const char *const *names, int32_t count /* 0: any column */);
 /* Fills: a number takes the class of a column of numbers (only a whole number for integers); a value of another
- * kind than the column's (a boolean in a column of numbers, a number in one of text) is refused, NULL returned. */
+ * kind than the column's (a boolean in a column of numbers, a number in one of text) is refused, NULL returned, unless
+ * the column has no value at all. */
 molap_frame *molap_fill_null_f64(const molap_frame *frame, const char *name, double value);
 molap_frame *molap_fill_null_i64(const molap_frame *frame, const char *name, int64_t value);
 molap_frame *molap_fill_null_bool(const molap_frame *frame, const char *name, uint8_t value);

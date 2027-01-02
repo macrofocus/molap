@@ -11,6 +11,13 @@ public sealed class DataFrameBuilder
 {
     private readonly List<(string Name, Array Values)> _columns = [];
 
+    // compared exactly: to "is", a uint[] is an int[] too, and its large values would become negative
+    private static readonly HashSet<Type> Types =
+    [
+        typeof(double[]), typeof(double?[]), typeof(int[]), typeof(int?[]), typeof(long[]), typeof(long?[]), typeof(bool[]), typeof(bool?[]),
+        typeof(string[]), typeof(DateOnly[]), typeof(DateOnly?[]), typeof(DateTime[]), typeof(DateTime?[]),
+    ];
+
     /// <summary>A column of double[] values.</summary>
     public DataFrameBuilder Add(string name, double[] values) => Add(name, (Array)values);
     /// <summary>A column of double?[] values.</summary>
@@ -41,8 +48,9 @@ public sealed class DataFrameBuilder
     /// <summary>A column of an array of double, int, long, bool, string, DateOnly or DateTime, or their nullable forms.</summary>
     public DataFrameBuilder Add(string name, Array values)
     {
-        if (values is not (double[] or double?[] or int[] or int?[] or long[] or long?[] or bool[] or bool?[] or string[]
-            or DateOnly[] or DateOnly?[] or DateTime[] or DateTime?[]))
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(values);
+        if (!Types.Contains(values.GetType()))
             throw new ArgumentException($"Unsupported column type {values.GetType().Name} for '{name}' (double, int, long, bool, string, DateOnly, DateTime, or their nullable forms)");
         if (_columns.Any(c => c.Name == name))
             throw new ArgumentException($"Column '{name}' is already added", nameof(name));
@@ -87,7 +95,7 @@ public sealed class DataFrameBuilder
             Native.molap_builder_free(b); // a builder that will not be finished
             throw;
         }
-        return new DataFrame(Native.molap_builder_finish(b));
+        return DataFrame.Holding(Native.molap_builder_finish(b));
     }
 
     private static byte[] Validity(IEnumerable<bool> valid) => valid.Select(x => x ? (byte)1 : (byte)0).ToArray();
@@ -138,7 +146,8 @@ internal static class Dates
 
     internal static int ToDays(DateOnly date) => date.DayNumber - EpochDay;
 
-    internal static DateOnly FromDays(int days) => DateOnly.FromDayNumber(days + EpochDay);
+    internal static DateOnly FromDays(int days) =>
+        days >= ToDays(DateOnly.MinValue) && days <= ToDays(DateOnly.MaxValue) ? DateOnly.FromDayNumber(days + EpochDay) : throw Beyond("DateOnly");
 
     /// <summary>The date and time as written (Kind ignored), to the microsecond (rounded down).</summary>
     internal static long ToMicros(DateTime dateTime) => Math.DivRem(dateTime.Ticks - EpochTicks, TimeSpan.TicksPerMicrosecond) switch
@@ -148,5 +157,11 @@ internal static class Dates
     };
 
     internal static DateTime FromMicros(long micros, DateTimeKind kind) =>
-        new(EpochTicks + micros * TimeSpan.TicksPerMicrosecond, kind);
+        // compared first: the ticks of a year such as 60000 do not fit 64 bits, and would be those of another year
+        micros >= ToMicros(DateTime.MinValue) && micros <= ToMicros(DateTime.MaxValue)
+            ? new(EpochTicks + micros * TimeSpan.TicksPerMicrosecond, kind)
+            : throw Beyond("DateTime");
+
+    private static MolapException Beyond(string type) =>
+        new($"The column has a date beyond the years 1 to 9999 of {type}: GetStrings gives it as text");
 }
